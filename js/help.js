@@ -58,7 +58,7 @@
       title: 'طريقة تصحيح «أكمل بكلمة واحدة»',
       points: [
         'أجب بـ <strong>كلمة واحدة فقط</strong> (أو رقم) لإكمال الفراغ.',
-        'يتجاوز المحرك الذكي تلقائيًا: التشكيل، فروق الهمزات (أ/إ/آ/ا)، التاء المربوطة والهاء (ة/ه)، الألف المقصورة والياء (ى/ي)، إضافة أو حذف «ال» التعريف، والأرقام العربية أو الإنجليزية (٥٠ / 50 / خمسون).'
+        'يتجاوز المحرك الذكي تلقائيًا: التشكيل، فروق الهمزات (أ/إ/آ/ا/ء/ؤ/ئ)، التاء المربوطة والهاء (ة/ه)، الألف المقصورة والياء (ى/ي)، إضافة أو حذف «ال» التعريف، والأرقام العربية أو الإنجليزية (٥٠ / 50 / خمسون).'
       ]
     },
     'retry-options': {
@@ -83,8 +83,15 @@
   ];
 
   var activeTrigger = null;
+  var suppressTrigger = null;
+  var suppressAt = 0;
   var initialized = false;
   var polyfillRequested = false;
+
+  function isPopoverOpen(pop) {
+    if (!pop) return false;
+    try { return pop.matches(':popover-open'); } catch (e) { return false; }
+  }
 
   function ensurePopoverPolyfill() {
     if (polyfillRequested) return;
@@ -186,8 +193,7 @@
       return;
     }
 
-    var isOpen = false;
-    try { isOpen = pop.matches(':popover-open'); } catch (e) { isOpen = false; }
+    var isOpen = isPopoverOpen(pop);
 
     // Clicking the same active trigger toggles it closed
     if (isOpen && activeTrigger === trigger) {
@@ -235,6 +241,21 @@
       });
     }
 
+    document.addEventListener('pointerdown', function (e) {
+      var helpBtn = e.target.closest('[data-help-topic]');
+      var pop = document.getElementById('help-popover');
+      if (helpBtn && activeTrigger === helpBtn && isPopoverOpen(pop)) {
+        suppressTrigger = helpBtn;
+        suppressAt = Date.now();
+      } else {
+        suppressTrigger = null;
+      }
+    }, true);
+
+    document.addEventListener('pointercancel', function () {
+      suppressTrigger = null;
+    }, true);
+
     document.addEventListener('click', function (e) {
       var guideBtn = e.target.closest('.js-open-guide');
       if (guideBtn) {
@@ -256,6 +277,12 @@
       if (helpBtn) {
         e.preventDefault();
         e.stopPropagation();
+        if (suppressTrigger === helpBtn && (Date.now() - suppressAt) < 1000) {
+          suppressTrigger = null;
+          closeHelpPopover();
+          return;
+        }
+        suppressTrigger = null;
         showHelpPopover(helpBtn, helpBtn.getAttribute('data-help-topic'));
       }
     });

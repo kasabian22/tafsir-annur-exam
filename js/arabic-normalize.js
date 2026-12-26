@@ -37,6 +37,24 @@
     return s;
   }
 
+  function normalizeArabicHamzaUnified(input) {
+    if (input === null || input === undefined) return '';
+    var s = toAsciiDigits(String(input));
+    // Remove harakat, tashkeel, dagger alif, Quranic annotation marks, and tatweel
+    s = s.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '');
+    // Remove common punctuation and ornamental brackets
+    s = s.replace(/[.,،؛:!؟"'`´()[\]{}«»﴿﴾\-–—_/\\|]/g, ' ');
+    // Unify all hamza seats (ء / ؤ / ئ / أ / إ / آ) so grammatical case differences do not fail valid answers
+    s = s
+      .replace(/[ءؤئأإآ]/g, 'ء')
+      .replace(/ٱ/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي');
+    // Collapse whitespace and trim
+    s = s.replace(/\s+/g, ' ').trim();
+    return s;
+  }
+
   function stripAl(norm) {
     if (!norm) return '';
     var parts = norm.split(' ');
@@ -54,6 +72,9 @@
     if (!normUser) return false;
 
     var strippedUser = stripAl(normUser);
+    var hamzaUser = normalizeArabicHamzaUnified(userInput);
+    var strippedHamzaUser = stripAl(hamzaUser);
+
     var candidates = [];
     if (question.displayAnswer) candidates.push(question.displayAnswer);
     if (Array.isArray(question.acceptedAnswers)) {
@@ -64,9 +85,15 @@
 
     for (var j = 0; j < candidates.length; j++) {
       var normCand = normalizeArabic(candidates[j]);
-      if (!normCand) continue;
-      if (normUser === normCand) return true;
-      if (strippedUser && strippedUser === stripAl(normCand)) return true;
+      if (normCand) {
+        if (normUser === normCand) return true;
+        if (strippedUser && strippedUser === stripAl(normCand)) return true;
+      }
+      var hamzaCand = normalizeArabicHamzaUnified(candidates[j]);
+      if (hamzaCand) {
+        if (hamzaUser === hamzaCand) return true;
+        if (strippedHamzaUser && strippedHamzaUser === stripAl(hamzaCand)) return true;
+      }
     }
     return false;
   }
@@ -85,6 +112,7 @@
     toAsciiDigits: toAsciiDigits,
     toArabicDigits: toArabicDigits,
     normalizeArabic: normalizeArabic,
+    normalizeArabicHamzaUnified: normalizeArabicHamzaUnified,
     stripAl: stripAl,
     checkFillAnswer: checkFillAnswer,
     formatDurationArabic: formatDurationArabic

@@ -123,7 +123,7 @@
       isMistakesRetry: isMistakesRetry,
       countSetting: countSetting,
       questionOrder: pool.map(function (q) { return q.id; }),
-      optionOrders: buildOptionOrders(pool, shouldShuffle),
+      optionOrders: buildOptionOrders(pool, true),
       answers: {},
       checked: {}, // used in training mode to lock/show feedback per question
       flagged: [],

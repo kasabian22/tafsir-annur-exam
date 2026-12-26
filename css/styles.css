@@ -488,6 +488,25 @@ a:focus-visible {
   color: var(--on-surface);
 }
 
+.btn-danger {
+  background: var(--error);
+  color: var(--on-error);
+  border-color: var(--error);
+}
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.btn-danger-outline {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 45%, transparent);
+}
+.btn-danger-outline:hover:not(:disabled) {
+  background: var(--error-container);
+  color: var(--on-error-container);
+  border-color: var(--error);
+}
+
 .btn-sm {
   padding: 6px 12px;
   font-size: 13px;
@@ -815,6 +834,12 @@ a:focus-visible {
   color: var(--on-surface-variant);
 }
 
+#full-surah-status-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .full-surah-controls {
   display: grid;
   grid-template-columns: 1fr;
@@ -1023,6 +1048,37 @@ a:focus-visible {
 .group-status-meta {
   font-size: 12px;
   opacity: 0.9;
+}
+.group-status-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-top: 2px;
+}
+.btn-draft-discard {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--error) 45%, transparent);
+  background: color-mix(in srgb, var(--surface-lowest) 78%, transparent);
+  color: var(--error);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.btn-draft-discard .material-symbols-outlined {
+  font-size: 15px;
+}
+.btn-draft-discard:hover {
+  background: var(--error-container);
+  color: var(--on-error-container);
+  border-color: var(--error);
 }
 
 .group-card-actions {
@@ -1800,6 +1856,14 @@ dialog.dialog-drawer {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.dialog-note {
+  font-size: 13px;
+  color: var(--on-surface-variant);
+  background: var(--surface-low);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
 }
 .dialog-footer {
   display: flex;

@@ -187,6 +187,10 @@
               <span class="material-symbols-outlined" aria-hidden="true">resume</span>
               <span>استكمال الجلسة المحفوظة</span>
             </button>
+            <button id="btn-discard-full" type="button" class="btn btn-outline btn-danger-outline" hidden>
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
+              <span>إلغاء الجلسة</span>
+            </button>
             <button id="btn-history-full" type="button" class="btn btn-outline" hidden>
               <span class="material-symbols-outlined" aria-hidden="true">history</span>
               <span>سجل المحاولات</span>
@@ -373,6 +377,26 @@
       <form method="dialog" style="display:flex; gap:10px; flex-wrap:wrap; width:100%; justify-content:flex-end;">
         <button value="cancel" class="btn btn-outline" autofocus>العودة للمراجعة</button>
         <button value="submit" class="btn btn-primary">تسليم الآن وإظهار النتيجة</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Confirm Discard / Restart Draft Dialog -->
+  <dialog id="dialog-confirm-draft" closedby="any" aria-labelledby="confirm-draft-title">
+    <div class="dialog-header">
+      <h1 id="confirm-draft-title" class="dialog-title">إلغاء الجلسة المحفوظة</h1>
+      <button type="button" class="dialog-close" data-close-dialog="dialog-confirm-draft" aria-label="إغلاق">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <p id="confirm-draft-message"></p>
+      <p class="dialog-note">لن تتأثر نتائجك السابقة أو سجل المحاولات أو متوسط أفضل نتيجة.</p>
+    </div>
+    <div class="dialog-footer">
+      <form method="dialog" style="display:flex; gap:10px; flex-wrap:wrap; width:100%; justify-content:flex-end;">
+        <button value="cancel" class="btn btn-outline" autofocus>تراجع</button>
+        <button id="btn-confirm-draft-ok" value="confirm" class="btn btn-danger">إلغاء الجلسة</button>
       </form>
     </div>
   </dialog>

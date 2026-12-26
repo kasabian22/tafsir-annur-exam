@@ -14,6 +14,7 @@
 
   var state = {
     session: null,
+    shareTarget: null,
     filter: 'all',
     stopwatchTimer: null,
     stopwatchHidden: false,
@@ -382,7 +383,7 @@
         : '<button type="button" class="btn btn-primary" data-action="start-group" data-group-id="' + g.id + '"><span class="material-symbols-outlined" aria-hidden="true">play_arrow</span><span>' + (best ? 'إعادة الاختبار' : 'ابدأ الاختبار') + '</span></button>';
 
       var histBtn = histLen > 0
-        ? '<button type="button" class="btn btn-outline btn-sm" data-action="history-group" data-group-id="' + g.id + '" title="سجل المحاولات" aria-label="سجل محاولات المجموعة ' + A.toArabicDigits(g.id) + '"><span class="material-symbols-outlined" aria-hidden="true">history</span></button>'
+        ? '<button type="button" class="btn btn-outline btn-sm" data-action="history-group" data-group-id="' + g.id + '" title="سجل المحاولات" aria-label="سجل محاولات المجموعة ' + A.toArabicDigits(g.id) + '"><span class="material-symbols-outlined" aria-hidden="true">history</span><span>السجل</span></button>'
         : '';
 
       return (
@@ -846,23 +847,52 @@
     showToast('تم تسليم الاختبار وحفظ النتيجة بنجاح');
   }
 
-  function openShareDialog() {
-    var s = state.session;
-    if (!s || !s.submitted || !s.resultAttempt) return;
+  function getScopeMeta(scopeKey) {
+    if (scopeKey === 'full-surah') {
+      return {
+        scopeKey: 'full-surah',
+        title: 'الاختبار الشامل لسورة النور',
+        subtitle: 'الآيات ١–٦٤ (جميع مجموعات تفسير ابن جزي)'
+      };
+    }
+    var gid = Number(String(scopeKey || '').replace('group-', ''));
+    var g = E.getGroupById(gid);
+    if (!g) return null;
+    return {
+      scopeKey: scopeKey,
+      title: 'المجموعة ' + A.toArabicDigits(g.id) + ' — ' + g.title,
+      subtitle: g.ayahRangeLabel
+    };
+  }
+
+  function openShareDialog(target) {
+    if (target && target.attempt && target.scopeKey) {
+      state.shareTarget = target;
+    } else if (state.session && state.session.submitted && state.session.resultAttempt) {
+      state.shareTarget = {
+        scopeKey: state.session.scopeKey,
+        title: state.session.title,
+        subtitle: state.session.subtitle,
+        attempt: state.session.resultAttempt
+      };
+    } else {
+      return;
+    }
     var nameInp = el('share-student-name');
     nameInp.value = S.getStudentName();
-    el('dialog-share-result').showModal();
+    var dlg = el('dialog-share-result');
+    if (dlg && !dlg.open) dlg.showModal();
     redrawShareCanvas();
     checkNativeShareSupport();
   }
 
   function redrawShareCanvas() {
-    var s = state.session;
-    if (!s || !s.resultAttempt) return;
+    var target = state.shareTarget;
+    if (!target || !target.attempt) return;
     var studentName = S.getStudentName();
     RC.renderResultCard(el('result-card-canvas'), {
-      session: s,
-      attempt: s.resultAttempt,
+      session: target,
+      attempt: target.attempt,
       studentName: studentName
     });
   }
@@ -873,9 +903,11 @@
   }
 
   function downloadResultPng() {
+    var target = state.shareTarget;
     var canvas = el('result-card-canvas');
-    if (!canvas) return;
-    var fileName = 'tafsir-annur-' + (state.session ? state.session.scopeKey : 'result') + '.png';
+    if (!canvas || !target || !target.attempt) return;
+    var attSuffix = target.attempt.officialAttemptNumber ? '-att' + target.attempt.officialAttemptNumber : '';
+    var fileName = 'tafsir-annur-' + target.scopeKey + attSuffix + '.png';
     if (canvas.toBlob) {
       canvas.toBlob(function (blob) {
         if (!blob) return;
@@ -898,12 +930,15 @@
   }
 
   function nativeShareResultPng() {
+    var target = state.shareTarget;
     var canvas = el('result-card-canvas');
-    if (!canvas || !canvas.toBlob) return;
+    if (!canvas || !canvas.toBlob || !target || !target.attempt) return;
+    var attSuffix = target.attempt.officialAttemptNumber ? '-att' + target.attempt.officialAttemptNumber : '';
+    var fileName = 'tafsir-annur-' + target.scopeKey + attSuffix + '.png';
     canvas.toBlob(function (blob) {
       if (!blob) return;
-      var file = new File([blob], 'tafsir-annur-result.png', { type: 'image/png' });
-      var text = RC.formatShareText(state.session, state.session.resultAttempt, S.getStudentName());
+      var file = new File([blob], fileName, { type: 'image/png' });
+      var text = RC.formatShareText(target, target.attempt, S.getStudentName());
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         navigator.share({ files: [file], title: 'نتيجة اختبار تفسير سورة النور', text: text }).catch(function () {});
       } else {
@@ -913,7 +948,9 @@
   }
 
   function copyShareText() {
-    var text = RC.formatShareText(state.session, state.session.resultAttempt, S.getStudentName());
+    var target = state.shareTarget;
+    if (!target || !target.attempt) return;
+    var text = RC.formatShareText(target, target.attempt, S.getStudentName());
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
         showToast('تم نسخ التقرير النصي للمشاركة');
@@ -949,6 +986,7 @@
     } else {
       body.innerHTML = '<div class="history-list">' + history.map(function (att) {
         var v = S.getVerificationInfo(att, scopeKey);
+        var wrongCount = Array.isArray(att.wrongQuestionIds) ? att.wrongQuestionIds.length : 0;
         return (
           '<div class="history-item">' +
             '<div class="history-item-top">' +
@@ -959,6 +997,18 @@
               '<span>' + escapeHtml(RC.formatDateArabic(att.timestamp)) + '</span>' +
               '<span>الوقت: ' + A.formatDurationArabic(att.elapsedSeconds) + '</span>' +
               '<span>' + (att.order === 'shuffled' ? 'عشوائي' : 'مرتّب') + '</span>' +
+            '</div>' +
+            '<div class="history-item-actions">' +
+              '<button type="button" class="btn btn-primary btn-sm" data-history-action="share" data-attempt-id="' + escapeHtml(att.id) + '">' +
+                '<span class="material-symbols-outlined" aria-hidden="true">share</span>' +
+                '<span>مشاركة النتيجة</span>' +
+              '</button>' +
+              (wrongCount > 0
+                ? '<button type="button" class="btn btn-outline btn-sm" data-history-action="retry-mistakes" data-attempt-id="' + escapeHtml(att.id) + '">' +
+                    '<span class="material-symbols-outlined" aria-hidden="true">replay</span>' +
+                    '<span>اختبرني في أخطائي (' + A.toArabicDigits(wrongCount) + ')</span>' +
+                  '</button>'
+                : '') +
             '</div>' +
           '</div>'
         );
@@ -1083,6 +1133,41 @@
     el('btn-download-png').addEventListener('click', downloadResultPng);
     el('btn-native-share').addEventListener('click', nativeShareResultPng);
     el('btn-copy-text').addEventListener('click', copyShareText);
+
+    // Per-attempt actions inside Attempt History Dialog
+    el('history-dialog-body').addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-history-action]');
+      if (!btn || !state.activeHistoryScope) return;
+      var attemptId = btn.dataset.attemptId;
+      var list = S.getHistory(state.activeHistoryScope);
+      var att = list.find(function (item) { return item.id === attemptId; });
+      if (!att) return;
+
+      if (btn.dataset.historyAction === 'share') {
+        var meta = getScopeMeta(state.activeHistoryScope);
+        if (!meta) return;
+        openShareDialog({
+          scopeKey: meta.scopeKey,
+          title: meta.title,
+          subtitle: meta.subtitle,
+          attempt: att
+        });
+      } else if (btn.dataset.historyAction === 'retry-mistakes') {
+        if (!Array.isArray(att.wrongQuestionIds) || !att.wrongQuestionIds.length) return;
+        var retryMode = state.session ? state.session.mode : S.getDefaultMode();
+        var retrySession = E.createSession({
+          scopeKey: state.activeHistoryScope,
+          mode: retryMode,
+          order: 'shuffled',
+          isMistakesRetry: true,
+          questionIds: att.wrongQuestionIds
+        });
+        if (retrySession) {
+          el('dialog-history').close();
+          showExamView(retrySession);
+        }
+      }
+    });
 
     // Clear history for scope
     el('btn-clear-scope-history').addEventListener('click', function () {

@@ -930,6 +930,7 @@ a:focus-visible {
 
 .group-card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 2px;
@@ -1770,6 +1771,19 @@ dialog.dialog-drawer {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
+}
+.history-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--outline-variant);
+}
+.history-item-actions .btn-sm {
+  flex: 1 1 auto;
+  justify-content: center;
 }
 
 /* Toast Notification */

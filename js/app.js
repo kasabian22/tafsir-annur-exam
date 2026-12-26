@@ -497,7 +497,8 @@
         '<div class="result-summary-card' + (needsReview ? ' needs-review' : '') + '">' +
           '<div class="result-score-big tabular-nums">' + A.toArabicDigits(att.percentage) + '٪</div>' +
           '<div class="result-score-sub tabular-nums">' + A.toArabicDigits(att.score) + ' من ' + A.toArabicDigits(att.total) + ' إجابة صحيحة</div>' +
-          '<div><span class="pill ' + (verify.isFirstVerified ? 'pill-verified' : 'pill-ayah') + '">' + escapeHtml(verify.badge) + '</span></div>' +
+          '<div class="inline-with-help" style="justify-content:center;"><span class="pill ' + (verify.isFirstVerified ? 'pill-verified' : 'pill-ayah') + '">' + escapeHtml(verify.badge) + '</span>' +
+            '<button type="button" class="help-trigger" data-help-topic="verification" aria-expanded="false" aria-label="توضيح: توثيق المحاولة الأولى" title="توضيح"><span class="material-symbols-outlined" aria-hidden="true">help</span></button></div>' +
           (verify.detail ? '<p class="result-meta-small">' + escapeHtml(verify.detail) + '</p>' : '') +
         '</div>' +
         '<div class="post-actions">' +
@@ -516,7 +517,10 @@
     return (
       '<div class="map-panel-inner">' +
         '<div class="map-header">' +
-          '<h2 class="map-title">خريطة الأسئلة</h2>' +
+          '<div class="inline-with-help">' +
+            '<h2 class="map-title">خريطة الأسئلة</h2>' +
+            '<button type="button" class="help-trigger" data-help-topic="workspace-tools" aria-expanded="false" aria-label="توضيح: خريطة الأسئلة والمؤقت وزر المراجعة" title="توضيح"><span class="material-symbols-outlined" aria-hidden="true">help</span></button>' +
+          '</div>' +
           '<span class="map-count tabular-nums">' + A.toArabicDigits(stats.answered) + ' / ' + A.toArabicDigits(stats.total) + ' مجاب</span>' +
         '</div>' +
         '<div class="map-grid">' + tilesHtml + '</div>' +
@@ -549,7 +553,8 @@
           '<span class="stream-result-pct tabular-nums">' + A.toArabicDigits(att.percentage) + '٪</span>' +
           '<span class="stream-result-fraction tabular-nums">(' + A.toArabicDigits(att.score) + ' من ' + A.toArabicDigits(att.total) + ' • ' + RC.getGradeLabel(att.percentage) + ')</span>' +
         '</div>' +
-        '<span class="pill ' + (verify.isFirstVerified ? 'pill-verified' : 'pill-ayah') + '">' + escapeHtml(verify.badge) + '</span>' +
+        '<div class="inline-with-help"><span class="pill ' + (verify.isFirstVerified ? 'pill-verified' : 'pill-ayah') + '">' + escapeHtml(verify.badge) + '</span>' +
+          '<button type="button" class="help-trigger" data-help-topic="verification" aria-expanded="false" aria-label="توضيح: توثيق المحاولة الأولى" title="توضيح"><span class="material-symbols-outlined" aria-hidden="true">help</span></button></div>' +
       '</div>' +
       (verify.detail ? '<p class="brand-subtitle">' + escapeHtml(verify.detail) + ' • الوقت المستغرق: ' + A.formatDurationArabic(att.elapsedSeconds) + '</p>' : '') +
       '<div class="stream-result-actions">' +
@@ -558,6 +563,7 @@
           ? '<button type="button" class="btn btn-secondary btn-sm" data-action="retry-mistakes"><span class="material-symbols-outlined" aria-hidden="true">replay</span><span>أعد أخطائي (' + A.toArabicDigits(att.wrongQuestionIds.length) + ')</span></button>'
           : '') +
         '<button type="button" class="btn btn-outline btn-sm" data-action="retry-shuffled"><span class="material-symbols-outlined" aria-hidden="true">shuffle</span><span>إعادة عشوائية</span></button>' +
+        '<button type="button" class="help-trigger" data-help-topic="retry-options" aria-expanded="false" aria-label="توضيح: اختبرني في أخطائي مقابل إعادة عشوائية" title="الفرق بين خيارات الإعادة"><span class="material-symbols-outlined" aria-hidden="true">help</span></button>' +
         (nextGid
           ? '<button type="button" class="btn btn-tertiary btn-sm" data-action="next-group" data-group-id="' + nextGid + '"><span>المجموعة التالية</span><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>'
           : '') +
@@ -671,7 +677,10 @@
           formatRichText(q.after || '') +
         '</p>' +
         '<div class="fill-helper-row">' +
-          '<span>أدخل كلمة واحدة (يُتجاوز التشكيل والهمزات و«ال» التعريف تلقائيًا).</span>' +
+          '<span class="inline-with-help">' +
+            '<span>أدخل كلمة واحدة (يُتجاوز التشكيل والهمزات و«ال» التعريف تلقائيًا).</span>' +
+            '<button type="button" class="help-trigger" data-help-topic="fill-grading" aria-expanded="false" aria-label="توضيح: طريقة تصحيح أكمل بكلمة واحدة" title="توضيح"><span class="material-symbols-outlined" aria-hidden="true">help</span></button>' +
+          '</span>' +
           (s.mode === 'training' && !isLocked
             ? '<button type="button" class="btn btn-tertiary btn-sm" data-check-fill="' + escapeHtml(qid) + '">تحقق من الإجابة</button>'
             : '') +

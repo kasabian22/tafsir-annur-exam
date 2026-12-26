@@ -691,7 +691,7 @@
         '</p>' +
         '<div class="fill-helper-row">' +
           '<span class="inline-with-help">' +
-            '<span>أدخل كلمة واحدة (يُتجاوز التشكيل والهمزات و«ال» التعريف تلقائيًا).</span>' +
+            '<span>أدخل كلمة واحدة</span>' +
             '<button type="button" class="help-trigger" data-help-topic="fill-grading" aria-expanded="false" aria-label="توضيح: طريقة تصحيح أكمل بكلمة واحدة" title="توضيح"><span class="material-symbols-outlined" aria-hidden="true">help</span></button>' +
           '</span>' +
           (s.mode === 'training' && !isLocked
@@ -1242,12 +1242,44 @@
       }
     });
 
+    var lastSingleWordWarn = 0;
+    function warnSingleWordOnly() {
+      var now = Date.now();
+      if (now - lastSingleWordWarn > 1800) {
+        lastSingleWordWarn = now;
+        showToast('يُسمح بإدخال كلمة واحدة فقط دون مسافات');
+      }
+    }
+
+    qContainer.addEventListener('beforeinput', function (e) {
+      if (!state.session) return;
+      var inp = e.target.closest('input[data-fill-qid]');
+      if (!inp || shouldShowFeedback(inp.dataset.fillQid)) return;
+      if (typeof e.data === 'string' && /^\s+$/.test(e.data)) {
+        e.preventDefault();
+        warnSingleWordOnly();
+      }
+    });
+
     qContainer.addEventListener('input', function (e) {
       if (!state.session) return;
       var inp = e.target.closest('input[data-fill-qid]');
       if (inp) {
         var qid = inp.dataset.fillQid;
         if (shouldShowFeedback(qid)) return;
+        if (/\s/.test(inp.value)) {
+          var raw = inp.value;
+          var trimmed = raw.trim();
+          if (/\s/.test(trimmed)) {
+            inp.value = trimmed.split(/\s+/)[0];
+            warnSingleWordOnly();
+          } else {
+            inp.value = trimmed;
+            if (trimmed === '' && raw.length > 0) {
+              warnSingleWordOnly();
+            }
+          }
+        }
         state.session.answers[qid] = inp.value;
         persistCurrentDraft();
         syncChromeAndSidebar();
@@ -1255,9 +1287,17 @@
     });
 
     qContainer.addEventListener('keydown', function (e) {
-      if (!state.session || e.key !== 'Enter') return;
+      if (!state.session) return;
       var inp = e.target.closest('input[data-fill-qid]');
-      if (inp && state.session.mode === 'training') {
+      if (!inp) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === ' ' || e.code === 'Space' || e.key === 'Spacebar')) {
+        if (!shouldShowFeedback(inp.dataset.fillQid)) {
+          e.preventDefault();
+          warnSingleWordOnly();
+        }
+        return;
+      }
+      if (e.key === 'Enter' && state.session.mode === 'training') {
         var qid = inp.dataset.fillQid;
         if (!shouldShowFeedback(qid) && String(state.session.answers[qid] || '').trim()) {
           e.preventDefault();

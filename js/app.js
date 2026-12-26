@@ -335,7 +335,10 @@
               '<span>جلسة محفوظة قيد الحل</span>' +
               '<span class="tabular-nums">' + A.toArabicDigits(answeredCnt) + ' / ' + A.toArabicDigits(draft.questionOrder.length) + '</span>' +
             '</div>' +
-            '<span class="group-status-meta">' + (draft.mode === 'training' ? 'وضع التدريب الفوري' : 'وضع الاختبار الرسمي') + '</span>' +
+            '<span class="group-status-meta">' +
+              (draft.mode === 'training' ? 'وضع التدريب الفوري' : 'وضع الاختبار الرسمي') +
+              (best ? ' • أفضل نتيجة سابقة: ' + A.toArabicDigits(best.score) + '/' + A.toArabicDigits(best.total) + ' (' + A.toArabicDigits(best.percentage) + '٪)' : '') +
+            '</span>' +
           '</div>';
       } else if (best) {
         var firstInfo = first

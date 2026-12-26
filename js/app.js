@@ -1,0 +1,1250 @@
+(function () {
+  'use strict';
+
+  var A = window.ArabicUtils;
+  var S = window.ExamStorage;
+  var E = window.QuizEngine;
+  var RC = window.ResultCard;
+
+  var TYPE_LABELS = {
+    mcq: 'اختيار من متعدد',
+    tf: 'صح وخطأ',
+    fill: 'أكمل بكلمة'
+  };
+
+  var state = {
+    session: null,
+    filter: 'all',
+    stopwatchTimer: null,
+    stopwatchHidden: false,
+    activeHistoryScope: null,
+    toastTimer: null
+  };
+
+  function el(id) { return document.getElementById(id); }
+
+  function escapeHtml(str) {
+    return String(str === null || str === undefined ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatRichText(text) {
+    var safe = escapeHtml(text);
+    // Highlight Quranic segments wrapped in ﴿...﴾ using Amiri font
+    return safe.replace(/﴿([^﴾]+)﴾/g, '<span class="quran-inline">﴿$1﴾</span>');
+  }
+
+  function showToast(msg) {
+    var toast = el('toast');
+    if (!toast) return;
+    toast.textContent = msg;
+    toast.hidden = false;
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(function () {
+      toast.hidden = true;
+    }, 2800);
+  }
+
+  // =========================================================================
+  // Dark Mode Toggle (Modern Web Guidance compliant 2-state meta override)
+  // =========================================================================
+  function getSystemScheme() {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+
+  function getMetaSchemeEl() {
+    return document.querySelector('meta[name="color-scheme"]');
+  }
+
+  function getRenderedScheme() {
+    var meta = getMetaSchemeEl();
+    var c = meta ? meta.content : 'light dark';
+    if (c === 'dark' || c === 'light') return c;
+    return getSystemScheme();
+  }
+
+  function applyStoredTheme() {
+    var meta = getMetaSchemeEl();
+    if (!meta) return;
+    try {
+      var saved = localStorage.getItem('color-scheme');
+      meta.content = saved === 'light' || saved === 'dark' ? saved : 'light dark';
+    } catch (e) {
+      meta.content = 'light dark';
+    }
+  }
+
+  function toggleTheme() {
+    var current = getRenderedScheme();
+    var target = current === 'dark' ? 'light' : 'dark';
+    var sys = getSystemScheme();
+    var meta = getMetaSchemeEl();
+    if (target === sys) {
+      try { localStorage.removeItem('color-scheme'); } catch (e) {}
+      if (meta) meta.content = 'light dark';
+    } else {
+      try { localStorage.setItem('color-scheme', target); } catch (e) {}
+      if (meta) meta.content = target;
+    }
+  }
+
+  window.addEventListener('storage', function (e) {
+    if (e.key === 'color-scheme') applyStoredTheme();
+  });
+
+  // =========================================================================
+  // Dialog Helpers & closedby="any" Safari fallback
+  // =========================================================================
+  function setupDialogs() {
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      var outside = function (e, dialog) {
+        var r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      document.querySelectorAll('dialog[closedby="any"]').forEach(function (dialog) {
+        var pressedOutside = false;
+        dialog.addEventListener('pointerdown', function (e) {
+          pressedOutside = outside(e, dialog);
+        });
+        dialog.addEventListener('pointerup', function (e) {
+          if (pressedOutside && outside(e, dialog)) dialog.close();
+        });
+      });
+    }
+
+    document.querySelectorAll('[data-close-dialog]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var d = el(btn.getAttribute('data-close-dialog'));
+        if (d && d.open) d.close();
+      });
+    });
+
+    // Confirm submit dialog returnValue handling
+    var confirmDlg = el('dialog-confirm-submit');
+    if (confirmDlg) {
+      confirmDlg.addEventListener('close', function () {
+        var val = confirmDlg.returnValue;
+        confirmDlg.returnValue = '';
+        if (val === 'submit') {
+          finalizeSubmission();
+        }
+      });
+    }
+  }
+
+  // =========================================================================
+  // Stopwatch
+  // =========================================================================
+  function updateStopwatchUI() {
+    var display = el('stopwatch-display');
+    if (!display || !state.session) return;
+    if (state.stopwatchHidden) {
+      display.textContent = 'مخفي';
+    } else {
+      display.textContent = A.formatDurationArabic(state.session.elapsedSeconds);
+    }
+  }
+
+  function startStopwatch() {
+    stopStopwatch();
+    updateStopwatchUI();
+    state.stopwatchTimer = setInterval(function () {
+      if (!state.session || state.session.submitted) {
+        stopStopwatch();
+        return;
+      }
+      state.session.elapsedSeconds++;
+      updateStopwatchUI();
+      if (state.session.elapsedSeconds % 5 === 0) {
+        persistCurrentDraft();
+      }
+    }, 1000);
+  }
+
+  function stopStopwatch() {
+    if (state.stopwatchTimer) {
+      clearInterval(state.stopwatchTimer);
+      state.stopwatchTimer = null;
+    }
+  }
+
+  function persistCurrentDraft() {
+    var s = state.session;
+    if (!s || s.submitted) return;
+    S.saveDraft(s.scopeKey, {
+      mode: s.mode,
+      order: s.order,
+      isMistakesRetry: s.isMistakesRetry,
+      countSetting: s.countSetting,
+      questionOrder: s.questionOrder,
+      optionOrders: s.optionOrders,
+      answers: s.answers,
+      checked: s.checked,
+      flagged: s.flagged,
+      elapsedSeconds: s.elapsedSeconds
+    });
+  }
+
+  // =========================================================================
+  // View Switching
+  // =========================================================================
+  function showHomeView() {
+    stopStopwatch();
+    if (state.session && !state.session.submitted) {
+      persistCurrentDraft();
+    }
+    state.session = null;
+    state.filter = 'all';
+    el('view-exam').hidden = true;
+    el('view-home').hidden = false;
+    renderHomeDashboard();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function showExamView(session) {
+    state.session = session;
+    state.filter = 'all';
+    el('view-home').hidden = true;
+    el('view-exam').hidden = false;
+
+    el('exam-title').textContent = session.title;
+    el('exam-subtitle').textContent = session.subtitle;
+
+    var modePill = el('exam-mode-pill');
+    if (session.mode === 'training') {
+      modePill.className = 'pill pill-mode-training';
+      modePill.textContent = 'وضع التدريب الفوري';
+    } else {
+      modePill.className = 'pill pill-mode-exam';
+      modePill.textContent = 'وضع الاختبار الرسمي';
+    }
+
+    // Verses accordion
+    var acc = el('verses-accordion');
+    if (session.versesText) {
+      acc.hidden = false;
+      acc.open = false;
+      el('verses-summary-title').textContent = 'عرض نص آيات المجموعة';
+      el('verses-summary-meta').textContent = session.subtitle;
+      el('verses-body').innerHTML = renderVersesHtml(session.versesText);
+    } else {
+      acc.hidden = true;
+    }
+
+    renderExamAll();
+    if (!session.submitted) {
+      startStopwatch();
+    } else {
+      stopStopwatch();
+      updateStopwatchUI();
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function renderVersesHtml(rawText) {
+    var safe = escapeHtml(rawText);
+    return safe.replace(/\((\d+|[٠-٩]+)\)/g, function (_, num) {
+      return '<span class="ayah-num">﴿' + A.toArabicDigits(A.toAsciiDigits(num)) + '﴾</span>';
+    });
+  }
+
+  // =========================================================================
+  // Home Dashboard Rendering
+  // =========================================================================
+  function getSelectedRadioValue(name, fallback) {
+    var checked = document.querySelector('input[name="' + name + '"]:checked');
+    return checked ? checked.value : fallback;
+  }
+
+  function renderHomeDashboard() {
+    var groups = E.getAllGroups();
+    var allQs = E.getAllQuestions();
+    var studentInput = el('home-student-name');
+    if (studentInput) studentInput.value = S.getStudentName();
+
+    var defaultMode = S.getDefaultMode();
+    document.querySelectorAll('input[name="group-default-mode"]').forEach(function (r) {
+      r.checked = r.value === defaultMode;
+    });
+
+    // Global stats
+    var completedCount = 0;
+    var bestSum = 0;
+    groups.forEach(function (g) {
+      var best = S.getBestAttempt('group-' + g.id);
+      if (best) {
+        completedCount++;
+        bestSum += best.percentage;
+      }
+    });
+    el('stat-completed-groups').textContent = A.toArabicDigits(completedCount) + ' / ' + A.toArabicDigits(groups.length);
+    el('stat-avg-score').textContent = completedCount > 0
+      ? A.toArabicDigits(Math.round(bestSum / completedCount)) + '٪'
+      : '—';
+    el('stat-total-questions').textContent = A.toArabicDigits(allQs.length);
+
+    // Full Surah status
+    var fullDraft = S.getDraft('full-surah');
+    var fullHistory = S.getHistory('full-surah');
+    var fullBest = S.getBestAttempt('full-surah');
+    var fullFirst = S.getFirstOfficialAttempt('full-surah');
+    el('btn-resume-full').hidden = !fullDraft;
+    el('btn-history-full').hidden = fullHistory.length === 0;
+
+    var fullStatusWrap = el('full-surah-status-wrap');
+    if (fullBest) {
+      var firstHtml = fullFirst
+        ? ' • الأولى: ' + A.toArabicDigits(fullFirst.percentage) + '٪'
+        : '';
+      fullStatusWrap.innerHTML =
+        '<span class="pill pill-verified">' +
+        'أفضل نتيجة: ' + A.toArabicDigits(fullBest.percentage) + '٪' + firstHtml +
+        '</span>';
+    } else if (fullDraft) {
+      var ansCnt = Object.keys(fullDraft.answers || {}).length;
+      fullStatusWrap.innerHTML =
+        '<span class="pill pill-ayah">قيد الحل: ' + A.toArabicDigits(ansCnt) + ' / ' + A.toArabicDigits(fullDraft.questionOrder.length) + '</span>';
+    } else {
+      fullStatusWrap.innerHTML = '';
+    }
+
+    // Group Cards
+    var grid = el('groups-grid');
+    grid.innerHTML = groups.map(function (g) {
+      var scopeKey = 'group-' + g.id;
+      var counts = E.countByType(g.questions);
+      var draft = S.getDraft(scopeKey);
+      var best = S.getBestAttempt(scopeKey);
+      var first = S.getFirstOfficialAttempt(scopeKey);
+      var totalOfficial = S.getTotalOfficialCount(scopeKey);
+      var histLen = S.getHistory(scopeKey).length;
+
+      var statusHtml = '';
+      if (draft) {
+        var answeredCnt = Object.keys(draft.answers || {}).filter(function (qid) {
+          var q = g.questions.find(function (item) { return item.id === qid; });
+          return q && E.isAnswered(q, draft.answers[qid]);
+        }).length;
+        statusHtml +=
+          '<div class="group-status-box has-draft">' +
+            '<div class="group-status-row">' +
+              '<span>جلسة محفوظة قيد الحل</span>' +
+              '<span class="tabular-nums">' + A.toArabicDigits(answeredCnt) + ' / ' + A.toArabicDigits(draft.questionOrder.length) + '</span>' +
+            '</div>' +
+            '<span class="group-status-meta">' + (draft.mode === 'training' ? 'وضع التدريب الفوري' : 'وضع الاختبار الرسمي') + '</span>' +
+          '</div>';
+      } else if (best) {
+        var firstInfo = first
+          ? 'المحاولة الأولى: ' + A.toArabicDigits(first.score) + '/' + A.toArabicDigits(first.total) + ' (' + A.toArabicDigits(first.percentage) + '٪)'
+          : '';
+        statusHtml +=
+          '<div class="group-status-box has-best">' +
+            '<div class="group-status-row">' +
+              '<span>أفضل نتيجة</span>' +
+              '<span class="tabular-nums">' + A.toArabicDigits(best.score) + ' / ' + A.toArabicDigits(best.total) + ' (' + A.toArabicDigits(best.percentage) + '٪)</span>' +
+            '</div>' +
+            '<span class="group-status-meta">' +
+              firstInfo +
+              (totalOfficial > 0 ? ' • المحاولات: ' + A.toArabicDigits(totalOfficial) : '') +
+            '</span>' +
+          '</div>';
+      } else {
+        statusHtml +=
+          '<div class="group-status-box">' +
+            '<div class="group-status-row"><span>لم تُختبر بعد</span><span class="tabular-nums">' + A.toArabicDigits(counts.total) + ' سؤالًا</span></div>' +
+            '<span class="group-status-meta">المحاولة الأولى تُوثَّق تلقائيًا عند التسليم</span>' +
+          '</div>';
+      }
+
+      var primaryBtn = draft
+        ? '<button type="button" class="btn btn-secondary" data-action="resume-group" data-group-id="' + g.id + '"><span class="material-symbols-outlined" aria-hidden="true">play_circle</span><span>استكمال</span></button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="start-group" data-group-id="' + g.id + '" title="بدء محاولة جديدة">جديد</button>'
+        : '<button type="button" class="btn btn-primary" data-action="start-group" data-group-id="' + g.id + '"><span class="material-symbols-outlined" aria-hidden="true">play_arrow</span><span>' + (best ? 'إعادة الاختبار' : 'ابدأ الاختبار') + '</span></button>';
+
+      var histBtn = histLen > 0
+        ? '<button type="button" class="btn btn-outline btn-sm" data-action="history-group" data-group-id="' + g.id + '" title="سجل المحاولات" aria-label="سجل محاولات المجموعة ' + A.toArabicDigits(g.id) + '"><span class="material-symbols-outlined" aria-hidden="true">history</span></button>'
+        : '';
+
+      return (
+        '<article class="group-card' + (best ? ' is-completed' : '') + '">' +
+          '<div class="group-card-top">' +
+            '<span class="group-num-badge">المجموعة ' + A.toArabicDigits(g.id) + '</span>' +
+            '<span class="pill pill-ayah">' + escapeHtml(g.ayahRangeLabel) + '</span>' +
+          '</div>' +
+          '<h3 class="group-card-title">' + escapeHtml(g.title) + '</h3>' +
+          '<p class="group-card-desc">' + escapeHtml(g.description) + '</p>' +
+          '<div class="group-type-row">' +
+            '<span class="type-chip">اختياري: ' + A.toArabicDigits(counts.mcq) + '</span>' +
+            '<span class="type-chip">صح/خطأ: ' + A.toArabicDigits(counts.tf) + '</span>' +
+            '<span class="type-chip">أكمل: ' + A.toArabicDigits(counts.fill) + '</span>' +
+          '</div>' +
+          statusHtml +
+          '<div class="group-card-actions">' + primaryBtn + histBtn + '</div>' +
+        '</article>'
+      );
+    }).join('');
+  }
+
+  // =========================================================================
+  // Exam Rendering
+  // =========================================================================
+  function getSessionStats() {
+    var s = state.session;
+    var qMap = E.getQuestionIndexMap();
+    var answered = 0;
+    var correct = 0;
+    var wrong = 0;
+    s.questionOrder.forEach(function (qid) {
+      var entry = qMap[qid];
+      if (!entry) return;
+      var q = entry.question;
+      if (E.isAnswered(q, s.answers[qid])) answered++;
+      if (s.submitted || (s.mode === 'training' && s.checked[qid])) {
+        var ev = E.evaluateQuestion(q, s.answers[qid]);
+        if (ev.correct) correct++;
+        else wrong++;
+      }
+    });
+    return {
+      total: s.questionOrder.length,
+      answered: answered,
+      correct: correct,
+      wrong: wrong,
+      flagged: s.flagged.length
+    };
+  }
+
+  function renderFilterButtonsHtml(stats) {
+    var s = state.session;
+    var buttons = [
+      { key: 'all', label: 'الكل' },
+      { key: 'mcq', label: 'اختياري' },
+      { key: 'tf', label: 'صح وخطأ' },
+      { key: 'fill', label: 'أكمل' }
+    ];
+    if (stats.flagged > 0 || state.filter === 'flagged') {
+      buttons.push({ key: 'flagged', label: 'للمراجعة (' + A.toArabicDigits(stats.flagged) + ')' });
+    }
+    if (s.submitted && stats.wrong > 0) {
+      buttons.push({ key: 'wrong', label: 'الخاطئة (' + A.toArabicDigits(stats.wrong) + ')' });
+    }
+    return buttons.map(function (b) {
+      return '<button type="button" class="filter-btn' + (state.filter === b.key ? ' is-active' : '') + '" data-filter="' + b.key + '">' + b.label + '</button>';
+    }).join('');
+  }
+
+  function getNextGroupId() {
+    var s = state.session;
+    if (!s || s.scopeKey === 'full-surah') return null;
+    var gid = Number(s.scopeKey.replace('group-', ''));
+    if (gid >= 1 && gid < E.getAllGroups().length) return gid + 1;
+    return null;
+  }
+
+  function buildSidebarContentHtml(stats) {
+    var s = state.session;
+    var qMap = E.getQuestionIndexMap();
+
+    var tilesHtml = s.questionOrder.map(function (qid, idx) {
+      var entry = qMap[qid];
+      if (!entry) return '';
+      var q = entry.question;
+      var cls = 'map-tile';
+      if (s.submitted || (s.mode === 'training' && s.checked[qid])) {
+        var ev = E.evaluateQuestion(q, s.answers[qid]);
+        cls += ev.correct ? ' state-correct' : ' state-wrong';
+      } else if (s.flagged.indexOf(qid) !== -1) {
+        cls += ' state-flagged';
+      } else if (E.isAnswered(q, s.answers[qid])) {
+        cls += ' state-answered';
+      }
+      return (
+        '<a href="#q-' + escapeHtml(qid) + '" class="' + cls + '" data-map-qid="' + escapeHtml(qid) + '" data-type="' + q.type + '" title="سؤال ' + A.toArabicDigits(idx + 1) + ' • ' + TYPE_LABELS[q.type] + '">' +
+          '<span class="tabular-nums">' + A.toArabicDigits(idx + 1) + '</span>' +
+          '<span class="tile-dot" aria-hidden="true"></span>' +
+        '</a>'
+      );
+    }).join('');
+
+    var legendHtml = s.submitted
+      ? '<span class="legend-item"><span class="legend-dot answered"></span> صحيحة</span>' +
+        '<span class="legend-item"><span class="legend-dot wrong"></span> خاطئة</span>' +
+        '<span class="legend-item"><span class="legend-dot flagged"></span> للمراجعة</span>'
+      : '<span class="legend-item"><span class="legend-dot answered"></span> مجاب</span>' +
+        '<span class="legend-item"><span class="legend-dot flagged"></span> للمراجعة</span>' +
+        '<span class="legend-item"><span class="legend-dot"></span> لم يُحل</span>';
+
+    var footerHtml = '';
+    if (!s.submitted) {
+      footerHtml =
+        '<button type="button" class="btn btn-primary btn-block" data-action="request-submit">' +
+          '<span class="material-symbols-outlined" aria-hidden="true">send</span>' +
+          '<span>تسليم الاختبار النهائي</span>' +
+        '</button>';
+    } else {
+      var att = s.resultAttempt;
+      var verify = S.getVerificationInfo(att, s.scopeKey);
+      var needsReview = att.percentage < 70;
+      var nextGid = getNextGroupId();
+      footerHtml =
+        '<div class="result-summary-card' + (needsReview ? ' needs-review' : '') + '">' +
+          '<div class="result-score-big tabular-nums">' + A.toArabicDigits(att.percentage) + '٪</div>' +
+          '<div class="result-score-sub tabular-nums">' + A.toArabicDigits(att.score) + ' من ' + A.toArabicDigits(att.total) + ' إجابة صحيحة</div>' +
+          '<div><span class="pill ' + (verify.isFirstVerified ? 'pill-verified' : 'pill-ayah') + '">' + escapeHtml(verify.badge) + '</span></div>' +
+          (verify.detail ? '<p class="result-meta-small">' + escapeHtml(verify.detail) + '</p>' : '') +
+        '</div>' +
+        '<div class="post-actions">' +
+          '<button type="button" class="btn btn-primary btn-block" data-action="open-share"><span class="material-symbols-outlined" aria-hidden="true">image</span><span>حفظ / مشاركة بطاقة النتيجة</span></button>' +
+          (att.wrongQuestionIds.length > 0
+            ? '<button type="button" class="btn btn-secondary btn-block" data-action="retry-mistakes"><span class="material-symbols-outlined" aria-hidden="true">replay</span><span>اختبرني في أخطائي (' + A.toArabicDigits(att.wrongQuestionIds.length) + ')</span></button>'
+            : '') +
+          '<button type="button" class="btn btn-outline btn-block" data-action="retry-shuffled"><span class="material-symbols-outlined" aria-hidden="true">shuffle</span><span>إعادة بترتيب عشوائي</span></button>' +
+          '<button type="button" class="btn btn-outline btn-block" data-action="open-session-history"><span class="material-symbols-outlined" aria-hidden="true">history</span><span>سجل المحاولات</span></button>' +
+          (nextGid
+            ? '<button type="button" class="btn btn-tertiary btn-block" data-action="next-group" data-group-id="' + nextGid + '"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span>المجموعة التالية (' + A.toArabicDigits(nextGid) + ')</span></button>'
+            : '') +
+        '</div>';
+    }
+
+    return (
+      '<div class="map-panel-inner">' +
+        '<div class="map-header">' +
+          '<h2 class="map-title">خريطة الأسئلة</h2>' +
+          '<span class="map-count tabular-nums">' + A.toArabicDigits(stats.answered) + ' / ' + A.toArabicDigits(stats.total) + ' مجاب</span>' +
+        '</div>' +
+        '<div class="map-grid">' + tilesHtml + '</div>' +
+        '<div class="map-legend">' + legendHtml + '</div>' +
+        '<div class="filter-section">' +
+          '<span class="filter-label">تصفية العرض:</span>' +
+          '<div class="filter-pills">' + renderFilterButtonsHtml(stats) + '</div>' +
+        '</div>' +
+        footerHtml +
+      '</div>'
+    );
+  }
+
+  function renderResultBanner(stats) {
+    var banner = el('stream-result-banner');
+    var s = state.session;
+    if (!s.submitted || !s.resultAttempt) {
+      banner.hidden = true;
+      banner.innerHTML = '';
+      return;
+    }
+    var att = s.resultAttempt;
+    var verify = S.getVerificationInfo(att, s.scopeKey);
+    var nextGid = getNextGroupId();
+    banner.hidden = false;
+    banner.className = 'stream-result-banner' + (att.percentage < 70 ? ' needs-review' : '');
+    banner.innerHTML =
+      '<div class="stream-result-top">' +
+        '<div class="stream-result-score">' +
+          '<span class="stream-result-pct tabular-nums">' + A.toArabicDigits(att.percentage) + '٪</span>' +
+          '<span class="stream-result-fraction tabular-nums">(' + A.toArabicDigits(att.score) + ' من ' + A.toArabicDigits(att.total) + ' • ' + RC.getGradeLabel(att.percentage) + ')</span>' +
+        '</div>' +
+        '<span class="pill ' + (verify.isFirstVerified ? 'pill-verified' : 'pill-ayah') + '">' + escapeHtml(verify.badge) + '</span>' +
+      '</div>' +
+      (verify.detail ? '<p class="brand-subtitle">' + escapeHtml(verify.detail) + ' • الوقت المستغرق: ' + A.formatDurationArabic(att.elapsedSeconds) + '</p>' : '') +
+      '<div class="stream-result-actions">' +
+        '<button type="button" class="btn btn-primary btn-sm" data-action="open-share"><span class="material-symbols-outlined" aria-hidden="true">image</span><span>بطاقة النتيجة</span></button>' +
+        (att.wrongQuestionIds.length > 0
+          ? '<button type="button" class="btn btn-secondary btn-sm" data-action="retry-mistakes"><span class="material-symbols-outlined" aria-hidden="true">replay</span><span>أعد أخطائي (' + A.toArabicDigits(att.wrongQuestionIds.length) + ')</span></button>'
+          : '') +
+        '<button type="button" class="btn btn-outline btn-sm" data-action="retry-shuffled"><span class="material-symbols-outlined" aria-hidden="true">shuffle</span><span>إعادة عشوائية</span></button>' +
+        (nextGid
+          ? '<button type="button" class="btn btn-tertiary btn-sm" data-action="next-group" data-group-id="' + nextGid + '"><span>المجموعة التالية</span><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>'
+          : '') +
+      '</div>';
+  }
+
+  function renderFeedbackHtml(q, userAnswer) {
+    var ev = E.evaluateQuestion(q, userAnswer);
+    var canonical = E.getCanonicalAnswerText(q);
+    var statusText = ev.correct
+      ? '✓ إجابة صحيحة'
+      : (ev.answered ? '✗ إجابة غير صحيحة' : '— لم تُجب عن هذا السؤال');
+    return (
+      '<div class="q-feedback ' + (ev.correct ? 'is-correct' : 'is-wrong') + '">' +
+        '<div class="feedback-status">' +
+          '<span>' + statusText + '</span>' +
+        '</div>' +
+        (!ev.correct
+          ? '<p class="feedback-answer">الإجابة الصحيحة: <strong>' + formatRichText(canonical) + '</strong></p>'
+          : (q.type === 'fill' && A.normalizeArabic(userAnswer) !== A.normalizeArabic(q.displayAnswer)
+              ? '<p class="feedback-answer">الصيغة النموذجية: <strong>' + formatRichText(canonical) + '</strong></p>'
+              : '')) +
+        '<p class="feedback-explanation"><span class="feedback-source-tag">من تفسير ابن جزي: </span>' + formatRichText(q.explanation) + '</p>' +
+      '</div>'
+    );
+  }
+
+  function shouldShowFeedback(qid) {
+    var s = state.session;
+    return s.submitted || (s.mode === 'training' && Boolean(s.checked[qid]));
+  }
+
+  function renderQuestionCardHtml(q, group, index) {
+    var s = state.session;
+    var qid = q.id;
+    var userAnswer = s.answers[qid];
+    var isFlagged = s.flagged.indexOf(qid) !== -1;
+    var showFb = shouldShowFeedback(qid);
+    var ev = showFb ? E.evaluateQuestion(q, userAnswer) : null;
+    var isLocked = showFb;
+
+    // Defer rendering ONLY below the fold (index >= 4)
+    var cardCls = 'q-card' + (index >= 4 ? ' q-card-deferred' : '');
+    if (showFb) {
+      cardCls += ev.correct ? ' is-correct' : ' is-wrong';
+    }
+
+    var pillCls = q.type === 'mcq' ? 'pill-mcq' : (q.type === 'tf' ? 'pill-tf' : 'pill-fill');
+    var ayahLabel = s.scopeKey === 'full-surah'
+      ? 'مجموعة ' + A.toArabicDigits(group.id) + ' • ' + q.ayahRef
+      : q.ayahRef;
+
+    var bodyHtml = '';
+    if (q.type === 'mcq') {
+      var ord = s.optionOrders[qid] || q.options.map(function (_, i) { return i; });
+      bodyHtml =
+        '<h3 class="q-prompt">' + formatRichText(q.prompt) + '</h3>' +
+        '<div class="mcq-options">' +
+        ord.map(function (origIdx) {
+          var optText = q.options[origIdx];
+          var isSelected = Number(userAnswer) === origIdx && typeof userAnswer === 'number';
+          var optCls = 'mcq-option';
+          if (isLocked) optCls += ' is-locked';
+          if (showFb) {
+            if (origIdx === q.answer) optCls += ' is-correct-choice';
+            else if (isSelected && !ev.correct) optCls += ' is-wrong-choice';
+          } else if (isSelected) {
+            optCls += ' is-selected';
+          }
+          return (
+            '<label class="' + optCls + '">' +
+              '<input type="radio" name="opt_' + escapeHtml(qid) + '" value="' + origIdx + '" data-qid="' + escapeHtml(qid) + '"' +
+              (isSelected ? ' checked' : '') + (isLocked ? ' disabled' : '') + '>' +
+              '<span class="mcq-option-text">' + formatRichText(optText) + '</span>' +
+            '</label>'
+          );
+        }).join('') +
+        '</div>';
+    } else if (q.type === 'tf') {
+      var trueSel = userAnswer === true;
+      var falseSel = userAnswer === false;
+      var trueCls = 'tf-btn';
+      var falseCls = 'tf-btn';
+      if (showFb) {
+        if (q.answer === true) trueCls += ' is-correct-choice';
+        else if (trueSel) trueCls += ' is-wrong-choice';
+        if (q.answer === false) falseCls += ' is-correct-choice';
+        else if (falseSel) falseCls += ' is-wrong-choice';
+      } else {
+        if (trueSel) trueCls += ' is-selected';
+        if (falseSel) falseCls += ' is-selected';
+      }
+      bodyHtml =
+        '<h3 class="q-prompt">' + formatRichText(q.prompt) + '</h3>' +
+        '<div class="tf-grid">' +
+          '<button type="button" class="' + trueCls + '" data-tf-qid="' + escapeHtml(qid) + '" data-val="true"' + (isLocked ? ' disabled' : '') + '>' +
+            '<span class="material-symbols-outlined" aria-hidden="true">check_circle</span><span>صح</span>' +
+          '</button>' +
+          '<button type="button" class="' + falseCls + '" data-tf-qid="' + escapeHtml(qid) + '" data-val="false"' + (isLocked ? ' disabled' : '') + '>' +
+            '<span class="material-symbols-outlined" aria-hidden="true">cancel</span><span>خطأ</span>' +
+          '</button>' +
+        '</div>';
+    } else if (q.type === 'fill') {
+      var fillVal = typeof userAnswer === 'string' ? userAnswer : '';
+      var inpCls = 'fill-input';
+      if (showFb) inpCls += ev.correct ? ' is-correct' : ' is-wrong';
+      bodyHtml =
+        '<p class="fill-line">' +
+          formatRichText(q.before || '') +
+          '<input type="text" class="' + inpCls + '" data-fill-qid="' + escapeHtml(qid) + '" value="' + escapeHtml(fillVal) + '" placeholder="' + escapeHtml(q.placeholder || 'كلمة واحدة...') + '" autocomplete="off" dir="rtl" aria-label="أكمل الفراغ بكلمة واحدة"' + (isLocked ? ' disabled' : '') + '>' +
+          formatRichText(q.after || '') +
+        '</p>' +
+        '<div class="fill-helper-row">' +
+          '<span>أدخل كلمة واحدة (يُتجاوز التشكيل والهمزات و«ال» التعريف تلقائيًا).</span>' +
+          (s.mode === 'training' && !isLocked
+            ? '<button type="button" class="btn btn-tertiary btn-sm" data-check-fill="' + escapeHtml(qid) + '">تحقق من الإجابة</button>'
+            : '') +
+        '</div>';
+    }
+
+    return (
+      '<article id="q-' + escapeHtml(qid) + '" class="' + cardCls + '" data-qid="' + escapeHtml(qid) + '" data-type="' + q.type + '">' +
+        '<div class="q-card-header">' +
+          '<div class="q-badges">' +
+            '<span class="pill ' + pillCls + '">سؤال ' + A.toArabicDigits(index + 1) + ' • ' + TYPE_LABELS[q.type] + '</span>' +
+            '<span class="pill pill-ayah">' + escapeHtml(ayahLabel) + '</span>' +
+          '</div>' +
+          '<button type="button" class="flag-btn' + (isFlagged ? ' is-flagged' : '') + '" data-flag-qid="' + escapeHtml(qid) + '">' +
+            '<span class="material-symbols-outlined" aria-hidden="true">flag</span>' +
+            '<span>' + (isFlagged ? 'مُعلَّم للمراجعة' : 'مراجعة') + '</span>' +
+          '</button>' +
+        '</div>' +
+        bodyHtml +
+        (showFb ? renderFeedbackHtml(q, userAnswer) : '') +
+      '</article>'
+    );
+  }
+
+  function renderQuestionsList() {
+    var s = state.session;
+    var qMap = E.getQuestionIndexMap();
+    var container = el('questions-container');
+    var shownCount = 0;
+
+    var html = s.questionOrder.map(function (qid, idx) {
+      var entry = qMap[qid];
+      if (!entry) return '';
+      var q = entry.question;
+      var visible = true;
+      if (state.filter === 'mcq' || state.filter === 'tf' || state.filter === 'fill') {
+        visible = q.type === state.filter;
+      } else if (state.filter === 'flagged') {
+        visible = s.flagged.indexOf(qid) !== -1;
+      } else if (state.filter === 'wrong') {
+        visible = shouldShowFeedback(qid) && !E.evaluateQuestion(q, s.answers[qid]).correct;
+      }
+      if (!visible) return '';
+      shownCount++;
+      return renderQuestionCardHtml(q, entry.group, idx);
+    }).join('');
+
+    if (shownCount === 0) {
+      html =
+        '<div class="empty-filter-msg">' +
+          '<span class="material-symbols-outlined" style="font-size:32px;" aria-hidden="true">filter_alt_off</span>' +
+          '<p>لا توجد أسئلة مطابقة للتصفية الحالية.</p>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-filter="all">عرض جميع الأسئلة</button>' +
+        '</div>';
+    }
+    container.innerHTML = html;
+  }
+
+  function syncChromeAndSidebar() {
+    var stats = getSessionStats();
+    var pct = stats.total > 0 ? Math.round((stats.answered / stats.total) * 100) : 0;
+    el('exam-progress-fill').style.width = pct + '%';
+
+    var sidebarHtml = buildSidebarContentHtml(stats);
+    el('desktop-sidebar').innerHTML = sidebarHtml;
+
+    var drawer = el('dialog-map-drawer');
+    if (drawer && drawer.open) {
+      el('drawer-body').innerHTML = sidebarHtml;
+    }
+
+    el('mobile-filter-strip').innerHTML = renderFilterButtonsHtml(stats);
+    el('mobile-map-label').textContent =
+      'الخريطة (' + A.toArabicDigits(stats.answered) + ' / ' + A.toArabicDigits(stats.total) + ')';
+
+    var mobilePrimary = el('btn-mobile-primary');
+    if (state.session.submitted) {
+      mobilePrimary.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">image</span><span>البطاقة</span>';
+      mobilePrimary.dataset.mode = 'share';
+    } else {
+      mobilePrimary.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">send</span><span>تسليم</span>';
+      mobilePrimary.dataset.mode = 'submit';
+    }
+
+    renderResultBanner(stats);
+  }
+
+  function renderExamAll() {
+    syncChromeAndSidebar();
+    renderQuestionsList();
+  }
+
+  // Fast single-card refresh (avoids destroying scroll/focus during typing)
+  function refreshSingleCard(qid) {
+    var s = state.session;
+    var qMap = E.getQuestionIndexMap();
+    var entry = qMap[qid];
+    if (!entry) return;
+    var idx = s.questionOrder.indexOf(qid);
+    var oldCard = document.getElementById('q-' + qid);
+    if (!oldCard) return;
+    var tmp = document.createElement('div');
+    tmp.innerHTML = renderQuestionCardHtml(entry.question, entry.group, idx);
+    oldCard.replaceWith(tmp.firstElementChild);
+  }
+
+  // =========================================================================
+  // Submission, Retries, Share Dialog, History Dialog
+  // =========================================================================
+  function requestSubmit() {
+    var s = state.session;
+    if (!s || s.submitted) return;
+    var stats = getSessionStats();
+    var unanswered = stats.total - stats.answered;
+    if (unanswered > 0) {
+      el('confirm-submit-message').textContent =
+        'لديك ' + A.toArabicDigits(unanswered) + ' سؤال لم تُجب عنه بعد من أصل ' + A.toArabicDigits(stats.total) +
+        '. هل تريد التسليم الآن واحتساب غير المجاب عنه خطأً، أم العودة للمراجعة؟';
+      el('dialog-confirm-submit').showModal();
+    } else {
+      finalizeSubmission();
+    }
+  }
+
+  function finalizeSubmission() {
+    var s = state.session;
+    if (!s || s.submitted) return;
+    stopStopwatch();
+
+    var graded = E.gradeSession(s);
+    var attempt = S.recordAttempt(s.scopeKey, {
+      score: graded.score,
+      total: graded.total,
+      percentage: graded.percentage,
+      elapsedSeconds: s.elapsedSeconds,
+      mode: s.mode,
+      order: s.order,
+      isMistakesRetry: s.isMistakesRetry,
+      wrongQuestionIds: graded.wrongQuestionIds,
+      questionCountSetting: s.countSetting
+    });
+
+    S.clearDraft(s.scopeKey);
+    s.submitted = true;
+    s.resultAttempt = attempt;
+    state.filter = 'all';
+
+    renderExamAll();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast('تم تسليم الاختبار وحفظ النتيجة بنجاح');
+  }
+
+  function openShareDialog() {
+    var s = state.session;
+    if (!s || !s.submitted || !s.resultAttempt) return;
+    var nameInp = el('share-student-name');
+    nameInp.value = S.getStudentName();
+    el('dialog-share-result').showModal();
+    redrawShareCanvas();
+    checkNativeShareSupport();
+  }
+
+  function redrawShareCanvas() {
+    var s = state.session;
+    if (!s || !s.resultAttempt) return;
+    var studentName = S.getStudentName();
+    RC.renderResultCard(el('result-card-canvas'), {
+      session: s,
+      attempt: s.resultAttempt,
+      studentName: studentName
+    });
+  }
+
+  function checkNativeShareSupport() {
+    var btn = el('btn-native-share');
+    btn.hidden = !(navigator.canShare && typeof File !== 'undefined');
+  }
+
+  function downloadResultPng() {
+    var canvas = el('result-card-canvas');
+    if (!canvas) return;
+    var fileName = 'tafsir-annur-' + (state.session ? state.session.scopeKey : 'result') + '.png';
+    if (canvas.toBlob) {
+      canvas.toBlob(function (blob) {
+        if (!blob) return;
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        showToast('تم تحميل بطاقة النتيجة');
+      }, 'image/png');
+    } else {
+      var a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = fileName;
+      a.click();
+    }
+  }
+
+  function nativeShareResultPng() {
+    var canvas = el('result-card-canvas');
+    if (!canvas || !canvas.toBlob) return;
+    canvas.toBlob(function (blob) {
+      if (!blob) return;
+      var file = new File([blob], 'tafsir-annur-result.png', { type: 'image/png' });
+      var text = RC.formatShareText(state.session, state.session.resultAttempt, S.getStudentName());
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: 'نتيجة اختبار تفسير سورة النور', text: text }).catch(function () {});
+      } else {
+        downloadResultPng();
+      }
+    }, 'image/png');
+  }
+
+  function copyShareText() {
+    var text = RC.formatShareText(state.session, state.session.resultAttempt, S.getStudentName());
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        showToast('تم نسخ التقرير النصي للمشاركة');
+      }).catch(function () {
+        fallbackCopyText(text);
+      });
+    } else {
+      fallbackCopyText(text);
+    }
+  }
+
+  function fallbackCopyText(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); showToast('تم نسخ التقرير النصي للمشاركة'); } catch (e) {}
+    ta.remove();
+  }
+
+  function openHistoryDialog(scopeKey, titleText) {
+    state.activeHistoryScope = scopeKey;
+    el('history-dialog-title').textContent = 'سجل المحاولات — ' + titleText;
+    var history = S.getHistory(scopeKey).slice().reverse();
+    var body = el('history-dialog-body');
+    var clearBtn = el('btn-clear-scope-history');
+    clearBtn.hidden = history.length === 0;
+
+    if (!history.length) {
+      body.innerHTML = '<p style="text-align:center; color:var(--on-surface-variant);">لا توجد محاولات مسجّلة بعد.</p>';
+    } else {
+      body.innerHTML = '<div class="history-list">' + history.map(function (att) {
+        var v = S.getVerificationInfo(att, scopeKey);
+        return (
+          '<div class="history-item">' +
+            '<div class="history-item-top">' +
+              '<span class="history-score tabular-nums">' + A.toArabicDigits(att.score) + ' / ' + A.toArabicDigits(att.total) + ' (' + A.toArabicDigits(att.percentage) + '٪)</span>' +
+              '<span class="pill ' + (v.isFirstVerified ? 'pill-verified' : 'pill-ayah') + '">' + escapeHtml(v.badge) + '</span>' +
+            '</div>' +
+            '<div class="history-meta">' +
+              '<span>' + escapeHtml(RC.formatDateArabic(att.timestamp)) + '</span>' +
+              '<span>الوقت: ' + A.formatDurationArabic(att.elapsedSeconds) + '</span>' +
+              '<span>' + (att.order === 'shuffled' ? 'عشوائي' : 'مرتّب') + '</span>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('') + '</div>';
+    }
+    el('dialog-history').showModal();
+  }
+
+  // =========================================================================
+  // Event Delegation
+  // =========================================================================
+  function bindEvents() {
+    // Theme toggle buttons
+    document.querySelectorAll('.js-theme-toggle').forEach(function (btn) {
+      btn.addEventListener('click', toggleTheme);
+    });
+
+    // Student name sync (home & share modal)
+    el('home-student-name').addEventListener('input', function (e) {
+      S.setStudentName(e.target.value);
+    });
+    el('share-student-name').addEventListener('input', function (e) {
+      var val = S.setStudentName(e.target.value);
+      el('home-student-name').value = val;
+      redrawShareCanvas();
+    });
+
+    // Default group mode
+    document.querySelectorAll('input[name="group-default-mode"]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        S.setDefaultMode(r.value);
+      });
+    });
+
+    // Start / Resume Full Surah
+    el('btn-start-full').addEventListener('click', function () {
+      var order = getSelectedRadioValue('full-order', 'sequential');
+      var count = getSelectedRadioValue('full-count', 'all');
+      var mode = getSelectedRadioValue('full-mode', 'exam');
+      S.clearDraft('full-surah');
+      var session = E.createSession({
+        scopeKey: 'full-surah',
+        order: order,
+        countSetting: count,
+        mode: mode
+      });
+      if (session) showExamView(session);
+    });
+
+    el('btn-resume-full').addEventListener('click', function () {
+      var draft = S.getDraft('full-surah');
+      var session = E.restoreSessionFromDraft('full-surah', draft);
+      if (session) showExamView(session);
+    });
+
+    el('btn-history-full').addEventListener('click', function () {
+      openHistoryDialog('full-surah', 'الاختبار الشامل للسورة');
+    });
+
+    // Home Group Card Actions
+    el('groups-grid').addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      var action = btn.dataset.action;
+      var gid = Number(btn.dataset.groupId);
+      var scopeKey = 'group-' + gid;
+      var group = E.getGroupById(gid);
+      if (!group) return;
+
+      if (action === 'start-group') {
+        S.clearDraft(scopeKey);
+        var mode = S.getDefaultMode();
+        var session = E.createSession({
+          scopeKey: scopeKey,
+          mode: mode,
+          order: 'sequential'
+        });
+        if (session) showExamView(session);
+      } else if (action === 'resume-group') {
+        var draft = S.getDraft(scopeKey);
+        var resumed = E.restoreSessionFromDraft(scopeKey, draft);
+        if (resumed) showExamView(resumed);
+      } else if (action === 'history-group') {
+        openHistoryDialog(scopeKey, 'المجموعة ' + A.toArabicDigits(gid));
+      }
+    });
+
+    // Exam Header Controls
+    el('btn-back-home').addEventListener('click', showHomeView);
+
+    el('btn-toggle-stopwatch').addEventListener('click', function () {
+      state.stopwatchHidden = !state.stopwatchHidden;
+      var icon = this.querySelector('.material-symbols-outlined');
+      if (icon) icon.textContent = state.stopwatchHidden ? 'visibility' : 'visibility_off';
+      updateStopwatchUI();
+    });
+
+    // Mobile bottom bar
+    el('btn-open-map-drawer').addEventListener('click', function () {
+      var stats = getSessionStats();
+      el('drawer-body').innerHTML = buildSidebarContentHtml(stats);
+      el('dialog-map-drawer').showModal();
+    });
+
+    el('btn-mobile-primary').addEventListener('click', function () {
+      if (state.session && state.session.submitted) openShareDialog();
+      else requestSubmit();
+    });
+
+    // Share dialog actions
+    el('btn-download-png').addEventListener('click', downloadResultPng);
+    el('btn-native-share').addEventListener('click', nativeShareResultPng);
+    el('btn-copy-text').addEventListener('click', copyShareText);
+
+    // Clear history for scope
+    el('btn-clear-scope-history').addEventListener('click', function () {
+      if (!state.activeHistoryScope) return;
+      S.clearHistory(state.activeHistoryScope);
+      el('dialog-history').close();
+      showToast('تم مسح سجل المحاولات لهذه المجموعة');
+      if (!el('view-home').hidden) renderHomeDashboard();
+    });
+
+    // Delegated clicks inside Exam View & Drawer
+    function handleExamActionClick(e) {
+      var filterBtn = e.target.closest('[data-filter]');
+      if (filterBtn && state.session) {
+        state.filter = filterBtn.dataset.filter;
+        syncChromeAndSidebar();
+        renderQuestionsList();
+        return;
+      }
+
+      var mapLink = e.target.closest('[data-map-qid]');
+      if (mapLink) {
+        e.preventDefault();
+        var qid = mapLink.dataset.mapQid;
+        var drawer = el('dialog-map-drawer');
+        if (drawer && drawer.open) drawer.close();
+        if (state.filter !== 'all') {
+          state.filter = 'all';
+          syncChromeAndSidebar();
+          renderQuestionsList();
+        }
+        var target = document.getElementById('q-' + qid);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        return;
+      }
+
+      var actBtn = e.target.closest('[data-action]');
+      if (actBtn && state.session) {
+        var action = actBtn.dataset.action;
+        var drawerEl = el('dialog-map-drawer');
+        if (drawerEl && drawerEl.open) drawerEl.close();
+
+        if (action === 'request-submit') {
+          requestSubmit();
+        } else if (action === 'open-share') {
+          openShareDialog();
+        } else if (action === 'open-session-history') {
+          openHistoryDialog(state.session.scopeKey, state.session.title);
+        } else if (action === 'retry-shuffled') {
+          var nextShuffled = E.createSession({
+            scopeKey: state.session.scopeKey,
+            mode: state.session.mode,
+            order: 'shuffled',
+            countSetting: state.session.countSetting
+          });
+          if (nextShuffled) showExamView(nextShuffled);
+        } else if (action === 'retry-mistakes') {
+          var wrongIds = state.session.resultAttempt ? state.session.resultAttempt.wrongQuestionIds : [];
+          if (wrongIds.length) {
+            var retrySession = E.createSession({
+              scopeKey: state.session.scopeKey,
+              mode: state.session.mode,
+              order: 'shuffled',
+              isMistakesRetry: true,
+              questionIds: wrongIds
+            });
+            if (retrySession) showExamView(retrySession);
+          }
+        } else if (action === 'next-group') {
+          var nextId = Number(actBtn.dataset.groupId);
+          var nextSession = E.createSession({
+            scopeKey: 'group-' + nextId,
+            mode: S.getDefaultMode(),
+            order: 'sequential'
+          });
+          if (nextSession) showExamView(nextSession);
+        }
+        return;
+      }
+    }
+
+    el('desktop-sidebar').addEventListener('click', handleExamActionClick);
+    el('drawer-body').addEventListener('click', handleExamActionClick);
+    el('mobile-filter-strip').addEventListener('click', handleExamActionClick);
+    el('stream-result-banner').addEventListener('click', handleExamActionClick);
+
+    // Question stream interactions
+    var qContainer = el('questions-container');
+
+    qContainer.addEventListener('click', function (e) {
+      if (!state.session) return;
+
+      var clearFilterBtn = e.target.closest('[data-filter]');
+      if (clearFilterBtn) {
+        state.filter = clearFilterBtn.dataset.filter;
+        syncChromeAndSidebar();
+        renderQuestionsList();
+        return;
+      }
+
+      var flagBtn = e.target.closest('[data-flag-qid]');
+      if (flagBtn) {
+        var fqid = flagBtn.dataset.flagQid;
+        var pos = state.session.flagged.indexOf(fqid);
+        if (pos === -1) state.session.flagged.push(fqid);
+        else state.session.flagged.splice(pos, 1);
+        persistCurrentDraft();
+        refreshSingleCard(fqid);
+        syncChromeAndSidebar();
+        return;
+      }
+
+      var tfBtn = e.target.closest('[data-tf-qid]');
+      if (tfBtn) {
+        var tqid = tfBtn.dataset.tfQid;
+        if (shouldShowFeedback(tqid)) return;
+        state.session.answers[tqid] = tfBtn.dataset.val === 'true';
+        if (state.session.mode === 'training') {
+          state.session.checked[tqid] = true;
+        }
+        persistCurrentDraft();
+        refreshSingleCard(tqid);
+        syncChromeAndSidebar();
+        return;
+      }
+
+      var checkFillBtn = e.target.closest('[data-check-fill]');
+      if (checkFillBtn) {
+        var cqid = checkFillBtn.dataset.checkFill;
+        if (!String(state.session.answers[cqid] || '').trim()) {
+          showToast('اكتب كلمة أولًا قبل التحقق');
+          return;
+        }
+        state.session.checked[cqid] = true;
+        persistCurrentDraft();
+        refreshSingleCard(cqid);
+        syncChromeAndSidebar();
+        return;
+      }
+    });
+
+    qContainer.addEventListener('change', function (e) {
+      if (!state.session) return;
+      var radio = e.target.closest('input[type="radio"][data-qid]');
+      if (radio) {
+        var qid = radio.dataset.qid;
+        if (shouldShowFeedback(qid)) return;
+        state.session.answers[qid] = Number(radio.value);
+        if (state.session.mode === 'training') {
+          state.session.checked[qid] = true;
+        }
+        persistCurrentDraft();
+        refreshSingleCard(qid);
+        syncChromeAndSidebar();
+      }
+    });
+
+    qContainer.addEventListener('input', function (e) {
+      if (!state.session) return;
+      var inp = e.target.closest('input[data-fill-qid]');
+      if (inp) {
+        var qid = inp.dataset.fillQid;
+        if (shouldShowFeedback(qid)) return;
+        state.session.answers[qid] = inp.value;
+        persistCurrentDraft();
+        syncChromeAndSidebar();
+      }
+    });
+
+    qContainer.addEventListener('keydown', function (e) {
+      if (!state.session || e.key !== 'Enter') return;
+      var inp = e.target.closest('input[data-fill-qid]');
+      if (inp && state.session.mode === 'training') {
+        var qid = inp.dataset.fillQid;
+        if (!shouldShowFeedback(qid) && String(state.session.answers[qid] || '').trim()) {
+          e.preventDefault();
+          state.session.checked[qid] = true;
+          persistCurrentDraft();
+          refreshSingleCard(qid);
+          syncChromeAndSidebar();
+        }
+      }
+    });
+  }
+
+  // Initialize
+  function init() {
+    applyStoredTheme();
+    setupDialogs();
+    bindEvents();
+    renderHomeDashboard();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

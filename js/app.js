@@ -214,13 +214,23 @@
     el('exam-title').textContent = session.title;
     el('exam-subtitle').textContent = session.subtitle;
 
+    // Mobile short title & scrolling context strip
+    var shortTitle = session.scopeKey === 'full-surah'
+      ? 'الاختبار الشامل'
+      : 'المجموعة ' + A.toArabicDigits(session.scopeKey.replace('group-', '')) + ' • ' + session.subtitle.replace(/^الآيات\s+/, '');
+    if (el('exam-short-title')) el('exam-short-title').textContent = shortTitle;
+    if (el('exam-mobile-full-title')) el('exam-mobile-full-title').textContent = session.title;
+    if (el('exam-mobile-ayah-range')) el('exam-mobile-ayah-range').textContent = session.subtitle;
+
     var modePill = el('exam-mode-pill');
-    if (session.mode === 'training') {
-      modePill.className = 'pill pill-mode-training';
-      modePill.textContent = 'وضع التدريب الفوري';
-    } else {
-      modePill.className = 'pill pill-mode-exam';
-      modePill.textContent = 'وضع الاختبار الرسمي';
+    var mobileModePill = el('exam-mobile-mode-pill');
+    var modeCls = session.mode === 'training' ? 'pill pill-mode-training' : 'pill pill-mode-exam';
+    var modeText = session.mode === 'training' ? 'وضع التدريب الفوري' : 'وضع الاختبار الرسمي';
+    modePill.className = modeCls;
+    modePill.textContent = modeText;
+    if (mobileModePill) {
+      mobileModePill.className = modeCls;
+      mobileModePill.textContent = modeText;
     }
 
     // Verses accordion
@@ -263,8 +273,11 @@
   function renderHomeDashboard() {
     var groups = E.getAllGroups();
     var allQs = E.getAllQuestions();
+    var savedName = S.getStudentName();
     var studentInput = el('home-student-name');
-    if (studentInput) studentInput.value = S.getStudentName();
+    if (studentInput) studentInput.value = savedName;
+    var mobileStudentInput = el('mobile-student-name');
+    if (mobileStudentInput) mobileStudentInput.value = savedName;
 
     var defaultMode = S.getDefaultMode();
     document.querySelectorAll('input[name="group-default-mode"]').forEach(function (r) {
@@ -963,13 +976,24 @@
       btn.addEventListener('click', toggleTheme);
     });
 
-    // Student name sync (home & share modal)
+    // Student name sync (home desktop, home mobile & share modal)
+    function syncStudentName(rawValue, sourceId) {
+      var val = S.setStudentName(rawValue);
+      if (sourceId !== 'home-student-name' && el('home-student-name')) el('home-student-name').value = val;
+      if (sourceId !== 'mobile-student-name' && el('mobile-student-name')) el('mobile-student-name').value = val;
+      if (sourceId !== 'share-student-name' && el('share-student-name')) el('share-student-name').value = val;
+      return val;
+    }
     el('home-student-name').addEventListener('input', function (e) {
-      S.setStudentName(e.target.value);
+      syncStudentName(e.target.value, 'home-student-name');
     });
+    if (el('mobile-student-name')) {
+      el('mobile-student-name').addEventListener('input', function (e) {
+        syncStudentName(e.target.value, 'mobile-student-name');
+      });
+    }
     el('share-student-name').addEventListener('input', function (e) {
-      var val = S.setStudentName(e.target.value);
-      el('home-student-name').value = val;
+      syncStudentName(e.target.value, 'share-student-name');
       redrawShareCanvas();
     });
 

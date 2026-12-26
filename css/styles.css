@@ -2037,3 +2037,247 @@ dialog.dialog-drawer {
 .guide-card-list strong {
   color: var(--on-surface);
 }
+
+
+/* ============================================================================
+   Mobile Compact Headers & Reading Space Optimization (< 768px)
+   Desktop (>= 768px) remains completely unchanged.
+   ============================================================================ */
+.exam-mobile-title,
+.exam-mobile-meta,
+.mobile-student-row {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  /* Home header: scrolls away cleanly, single sleek row */
+  .home-header {
+    position: static;
+  }
+  .home-header .header-inner {
+    flex-wrap: nowrap;
+    padding-block: 10px;
+    gap: 8px;
+  }
+  .home-header .brand-group {
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+  .home-header .brand-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-md);
+  }
+  .home-header .brand-icon .material-symbols-outlined {
+    font-size: 19px;
+  }
+  .home-header .brand-title {
+    font-size: 15.5px;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .home-header .brand-subtitle,
+  .desktop-only-name {
+    display: none;
+  }
+  .home-header .header-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .home-header .theme-toggle {
+    width: 34px;
+    height: 34px;
+  }
+  .home-header .js-open-guide.btn-sm {
+    padding: 6px 10px;
+    font-size: 12.5px;
+    height: 34px;
+    white-space: nowrap;
+  }
+
+  .mobile-student-row {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+  }
+  .mobile-student-row .student-name-box {
+    border-radius: var(--radius-md);
+    padding: 6px 10px;
+  }
+  .mobile-student-row .student-name-input {
+    width: 100%;
+    font-size: 14px;
+  }
+
+  /* Exam sticky header: single ultra-compact row (~50px) */
+  .exam-header .header-inner {
+    flex-wrap: nowrap;
+    padding-block: 7px;
+    gap: 6px;
+  }
+  .exam-header .brand-group {
+    gap: 7px;
+    flex: 1;
+    min-width: 0;
+  }
+  #btn-back-home {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: var(--radius-full);
+    flex-shrink: 0;
+  }
+  .back-btn-label,
+  .exam-desktop-titles,
+  .exam-mode-wrap,
+  .stopwatch-help-btn {
+    display: none;
+  }
+  .exam-mobile-title {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--on-surface);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .exam-header .header-actions {
+    flex-wrap: nowrap;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .exam-header .stopwatch-pill {
+    padding: 3px 8px;
+    font-size: 12.5px;
+    gap: 4px;
+    height: 32px;
+  }
+  .exam-header .stopwatch-pill .material-symbols-outlined {
+    font-size: 16px;
+  }
+  .exam-header .stopwatch-toggle-btn {
+    width: 20px;
+    height: 20px;
+  }
+  .exam-header .theme-toggle {
+    width: 32px;
+    height: 32px;
+  }
+  .exam-header .theme-toggle .material-symbols-outlined {
+    font-size: 18px;
+  }
+
+  /* Mobile scrolling title & mode strip right above questions */
+  .exam-mobile-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: var(--surface-low);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg);
+    padding: 12px 14px;
+  }
+  .exam-mobile-meta-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .exam-mobile-full-title {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--primary);
+    line-height: 1.4;
+  }
+}
+
+@media (max-width: 410px) {
+  .home-header .js-open-guide.btn-sm {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: var(--radius-full);
+  }
+  .home-header .guide-btn-label {
+    display: none;
+  }
+  .exam-header .stopwatch-pill {
+    padding: 3px 6px;
+    font-size: 12px;
+  }
+}
+
+/* Tighter reading paddings & slimmer bottom bar on phones */
+@media (max-width: 639.98px) {
+  .container {
+    padding-inline: 12px;
+  }
+  .home-main {
+    padding-block: 16px 40px;
+    gap: 18px;
+  }
+  .hero-banner {
+    padding: 18px 16px;
+    gap: 14px;
+  }
+  .exam-workspace {
+    padding-block: 12px 76px;
+    gap: 12px;
+  }
+  .exam-stream {
+    gap: 12px;
+  }
+  .verses-accordion > summary {
+    padding: 11px 14px;
+    font-size: 14.5px;
+  }
+  .verses-body {
+    padding: 14px 16px;
+    font-size: 20px;
+    line-height: 2.1;
+  }
+  .q-card {
+    padding: 14px;
+    gap: 11px;
+    border-radius: var(--radius-lg);
+    scroll-margin-top: 62px;
+  }
+  .q-prompt {
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  .mcq-option {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .mcq-option-text {
+    font-size: 14.5px;
+    line-height: 1.55;
+  }
+  .tf-btn {
+    padding: 10px 12px;
+    font-size: 14.5px;
+  }
+  .fill-line {
+    font-size: 16px;
+    line-height: 2.05;
+  }
+  .mobile-bottom-bar {
+    inset-inline: 10px;
+    bottom: 8px;
+    padding: 7px 9px;
+    gap: 6px;
+  }
+  .mobile-bottom-bar .btn {
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+}

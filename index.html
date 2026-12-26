@@ -23,7 +23,7 @@
 
   <!-- ============================ HOME VIEW ============================ -->
   <div id="view-home">
-    <header class="app-header">
+    <header class="app-header home-header">
       <div class="container header-inner">
         <div class="brand-group">
           <span class="brand-icon" aria-hidden="true">
@@ -36,7 +36,7 @@
         </div>
 
         <div class="header-actions">
-          <div class="inline-with-help">
+          <div class="inline-with-help desktop-only-name">
             <label class="student-name-box" title="يُحفظ محليًا ويظهر في بطاقة النتيجة عند المشاركة">
               <span class="material-symbols-outlined" aria-hidden="true">person</span>
               <span class="sr-only">اسم الممتحِن (اختياري)</span>
@@ -47,9 +47,9 @@
             </button>
           </div>
 
-          <button type="button" class="btn btn-outline btn-sm js-open-guide" aria-label="دليل سريع لشرح مميزات الموقع">
+          <button type="button" class="btn btn-outline btn-sm js-open-guide" aria-label="دليل سريع لشرح مميزات الموقع" title="دليل سريع">
             <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
-            <span>دليل سريع</span>
+            <span class="guide-btn-label">دليل سريع</span>
           </button>
 
           <button type="button" class="theme-toggle js-theme-toggle" aria-label="تبديل المظهر الفاتح والداكن" title="تبديل المظهر">
@@ -75,6 +75,17 @@
             تُحفظ إجاباتك ومحاولاتك تلقائيًا على جهازك مع توثيق المحاولة الأولى في بطاقة النتيجة.
           </p>
           <p class="hero-ayah-quote">﴿سُورَةٌ أَنزَلْنَاهَا وَفَرَضْنَاهَا وَأَنزَلْنَا فِيهَا آيَاتٍ بَيِّنَاتٍ لَّعَلَّكُمْ تَذَكَّرُونَ﴾</p>
+        </div>
+
+        <div class="mobile-student-row inline-with-help">
+          <label class="student-name-box" style="flex:1;" title="يُحفظ محليًا ويظهر في بطاقة النتيجة عند المشاركة">
+            <span class="material-symbols-outlined" aria-hidden="true">person</span>
+            <span class="sr-only">اسم الممتحِن (اختياري)</span>
+            <input id="mobile-student-name" type="text" class="student-name-input" placeholder="اسم الممتحِن لبطاقة النتيجة (اختياري)" maxlength="60" autocomplete="name">
+          </label>
+          <button type="button" class="help-trigger" data-help-topic="student-name" aria-expanded="false" aria-label="توضيح: اسم الممتحِن (اختياري)" title="توضيح">
+            <span class="material-symbols-outlined" aria-hidden="true">help</span>
+          </button>
         </div>
 
         <div class="stats-strip" aria-label="إحصائيات التقدم">
@@ -229,21 +240,22 @@
 
   <!-- ============================ EXAM VIEW ============================ -->
   <div id="view-exam" hidden>
-    <header class="app-header">
+    <header class="app-header exam-header">
       <div class="container header-inner">
         <div class="brand-group">
           <button id="btn-back-home" type="button" class="btn btn-outline btn-sm" aria-label="العودة للمجموعات">
             <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
-            <span>المجموعات</span>
+            <span class="back-btn-label">المجموعات</span>
           </button>
-          <div>
+          <div class="exam-desktop-titles">
             <h1 id="exam-title" class="brand-title">المجموعة ١</h1>
             <p id="exam-subtitle" class="brand-subtitle">الآيات ١–١٠</p>
           </div>
+          <span id="exam-short-title" class="exam-mobile-title">المجموعة ١ • ١–١٠</span>
         </div>
 
         <div class="header-actions">
-          <div class="inline-with-help">
+          <div class="inline-with-help exam-mode-wrap">
             <span id="exam-mode-pill" class="pill pill-mode-exam">وضع الاختبار الرسمي</span>
             <button type="button" class="help-trigger" data-help-topic="modes" aria-expanded="false" aria-label="توضيح: الاختبار الرسمي مقابل التدريب الفوري" title="توضيح">
               <span class="material-symbols-outlined" aria-hidden="true">help</span>
@@ -258,7 +270,7 @@
                 <span class="material-symbols-outlined" aria-hidden="true">visibility_off</span>
               </button>
             </div>
-            <button type="button" class="help-trigger" data-help-topic="workspace-tools" aria-expanded="false" aria-label="توضيح: خريطة الأسئلة والمؤقت وزر المراجعة" title="توضيح">
+            <button type="button" class="help-trigger stopwatch-help-btn" data-help-topic="workspace-tools" aria-expanded="false" aria-label="توضيح: خريطة الأسئلة والمؤقت وزر المراجعة" title="توضيح">
               <span class="material-symbols-outlined" aria-hidden="true">help</span>
             </button>
           </div>
@@ -286,6 +298,20 @@
 
       <!-- Left Question Stream -->
       <section class="exam-stream" aria-label="الأسئلة">
+        <!-- Mobile-only scrolling title & mode context strip -->
+        <div id="exam-mobile-meta" class="exam-mobile-meta">
+          <div class="exam-mobile-meta-head">
+            <h2 id="exam-mobile-full-title" class="exam-mobile-full-title">المجموعة ١</h2>
+            <span id="exam-mobile-ayah-range" class="pill pill-ayah">الآيات ١–١٠</span>
+          </div>
+          <div class="inline-with-help">
+            <span id="exam-mobile-mode-pill" class="pill pill-mode-exam">وضع الاختبار الرسمي</span>
+            <button type="button" class="help-trigger" data-help-topic="modes" aria-expanded="false" aria-label="توضيح: الاختبار الرسمي مقابل التدريب الفوري" title="توضيح">
+              <span class="material-symbols-outlined" aria-hidden="true">help</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Collapsible Quran Verses Accordion -->
         <details id="verses-accordion" class="verses-accordion">
           <summary>

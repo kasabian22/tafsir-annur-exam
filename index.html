@@ -88,7 +88,7 @@
           </button>
         </div>
 
-        <div class="stats-strip" aria-label="إحصائيات التقدم">
+        <div id="stats-strip" class="stats-strip" aria-label="إحصائيات التقدم">
           <div class="stat-card">
             <span id="stat-completed-groups" class="stat-value tabular-nums">٠ / ٩</span>
             <span class="stat-label">مجموعات مُنجَزة</span>
@@ -101,6 +101,14 @@
             <span id="stat-total-questions" class="stat-value tabular-nums">٠</span>
             <span class="stat-label">إجمالي الأسئلة</span>
           </div>
+          <button id="stat-mistakes-card" type="button" class="stat-card stat-card-mistakes" hidden aria-label="اختبار الأخطاء للمراجعة">
+            <span id="stat-mistakes-count" class="stat-value tabular-nums">٠</span>
+            <span class="stat-label">أخطاء للمراجعة</span>
+            <span class="stat-card-cta">
+              <span class="material-symbols-outlined" aria-hidden="true">replay</span>
+              <span>اختبرني فيها</span>
+            </span>
+          </button>
         </div>
       </section>
 
@@ -398,6 +406,66 @@
         <button value="cancel" class="btn btn-outline" autofocus>تراجع</button>
         <button id="btn-confirm-draft-ok" value="confirm" class="btn btn-danger">إلغاء الجلسة</button>
       </form>
+    </div>
+  </dialog>
+
+  <!-- Global Mistakes Bank Dialog -->
+  <dialog id="dialog-mistakes-bank" closedby="any" aria-labelledby="mistakes-dialog-title">
+    <div class="dialog-header">
+      <h1 id="mistakes-dialog-title" class="dialog-title">اختبار الأخطاء المتراكمة</h1>
+      <button type="button" class="dialog-close" data-close-dialog="dialog-mistakes-bank" aria-label="إغلاق">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div id="mistakes-draft-box" class="group-status-box has-draft" hidden></div>
+
+      <div class="control-group">
+        <span class="control-label">توزيع الأخطاء (اختر الكل أو مجموعة بعينها):</span>
+        <div id="mistakes-scope-chips" class="segmented" role="radiogroup" aria-label="نطاق اختبار الأخطاء"></div>
+      </div>
+
+      <div class="mistakes-options-grid">
+        <div class="control-group">
+          <span class="control-label">وضع التصحيح</span>
+          <div class="segmented" role="radiogroup" aria-label="وضع تصحيح اختبار الأخطاء">
+            <label class="seg-option">
+              <input type="radio" name="mistakes-mode" value="exam">
+              <span>اختبار رسمي</span>
+            </label>
+            <label class="seg-option">
+              <input type="radio" name="mistakes-mode" value="training" checked>
+              <span>تدريب فوري</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="control-label">ترتيب الأسئلة</span>
+          <div class="segmented" role="radiogroup" aria-label="ترتيب أسئلة اختبار الأخطاء">
+            <label class="seg-option">
+              <input type="radio" name="mistakes-order" value="shuffled" checked>
+              <span>ترتيب عشوائي</span>
+            </label>
+            <label class="seg-option">
+              <input type="radio" name="mistakes-order" value="sequential">
+              <span>بترتيب السورة</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <p class="dialog-note">
+        كل سؤال تجيب عنه إجابة صحيحة عند تسليم الاختبار يُزال تلقائيًا من قائمة الأخطاء، ولا يؤثر هذا الاختبار على متوسط درجاتك أو توثيق «المحاولة الأولى».
+      </p>
+    </div>
+    <div class="dialog-footer">
+      <button id="btn-clear-mistakes-bank" type="button" class="btn btn-ghost" style="color:var(--error); margin-inline-end:auto;">مسح قائمة الأخطاء</button>
+      <button type="button" class="btn btn-outline" data-close-dialog="dialog-mistakes-bank">إغلاق</button>
+      <button id="btn-start-mistakes-bank" type="button" class="btn btn-primary">
+        <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+        <span>ابدأ اختبار الأخطاء</span>
+      </button>
     </div>
   </dialog>
 

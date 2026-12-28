@@ -201,6 +201,100 @@
     return getOfficialAttempts(getHistory(scopeKey)).length;
   }
 
+  function seedMistakesBankFromHistory() {
+    var bank = new Set();
+    var latestByGroup = {};
+    var gid;
+    for (gid = 1; gid <= 9; gid++) {
+      var gHist = getHistory('group-' + gid);
+      if (gHist.length) {
+        var latest = gHist[gHist.length - 1];
+        latestByGroup[gid] = latest;
+        if (Array.isArray(latest.wrongQuestionIds)) {
+          latest.wrongQuestionIds.forEach(function (qid) {
+            if (typeof qid === 'string' && qid) bank.add(qid);
+          });
+        }
+      }
+    }
+
+    var fullHist = getHistory('full-surah');
+    if (fullHist.length) {
+      var latestFull = fullHist[fullHist.length - 1];
+      var fullTime = latestFull.timestamp ? new Date(latestFull.timestamp).getTime() : 0;
+      if (Array.isArray(latestFull.wrongQuestionIds)) {
+        latestFull.wrongQuestionIds.forEach(function (qid) {
+          if (typeof qid !== 'string' || !qid) return;
+          var m = /^g(\d+)-/.exec(qid);
+          if (m) {
+            var grpAtt = latestByGroup[Number(m[1])];
+            if (grpAtt) {
+              var grpTime = grpAtt.timestamp ? new Date(grpAtt.timestamp).getTime() : 0;
+              var grpWrongs = Array.isArray(grpAtt.wrongQuestionIds) ? grpAtt.wrongQuestionIds : [];
+              if (grpTime > fullTime && grpWrongs.indexOf(qid) === -1) {
+                return;
+              }
+            }
+          }
+          bank.add(qid);
+        });
+      }
+    }
+
+    var arr = Array.from(bank);
+    writeJSON('mistakes_bank', arr);
+    return arr;
+  }
+
+  function getMistakesBank() {
+    if (safeGet('mistakes_bank') === null) {
+      return seedMistakesBankFromHistory();
+    }
+    var list = readJSON('mistakes_bank', []);
+    if (!Array.isArray(list)) return [];
+    var unique = [];
+    var seen = new Set();
+    list.forEach(function (qid) {
+      if (typeof qid === 'string' && qid && !seen.has(qid)) {
+        seen.add(qid);
+        unique.push(qid);
+      }
+    });
+    return unique;
+  }
+
+  function updateMistakesBank(correctIds, wrongIds) {
+    var bank = new Set(getMistakesBank());
+    var masteredCount = 0;
+    if (Array.isArray(correctIds)) {
+      correctIds.forEach(function (qid) {
+        if (bank.has(qid)) {
+          bank.delete(qid);
+          masteredCount++;
+        }
+      });
+    }
+    if (Array.isArray(wrongIds)) {
+      wrongIds.forEach(function (qid) {
+        if (typeof qid === 'string' && qid) {
+          bank.add(qid);
+        }
+      });
+    }
+    var arr = Array.from(bank);
+    writeJSON('mistakes_bank', arr);
+    return {
+      masteredCount: masteredCount,
+      remaining: arr.length,
+      ids: arr
+    };
+  }
+
+  function clearMistakesBank() {
+    writeJSON('mistakes_bank', []);
+    clearDraft('mistakes-bank');
+  }
+
   root.ExamStorage = {
     getStudentName: getStudentName,
     setStudentName: setStudentName,
@@ -215,6 +309,9 @@
     getBestAttempt: getBestAttempt,
     getTotalOfficialCount: getTotalOfficialCount,
     recordAttempt: recordAttempt,
-    getVerificationInfo: getVerificationInfo
+    getVerificationInfo: getVerificationInfo,
+    getMistakesBank: getMistakesBank,
+    updateMistakesBank: updateMistakesBank,
+    clearMistakesBank: clearMistakesBank
   };
 })(window);

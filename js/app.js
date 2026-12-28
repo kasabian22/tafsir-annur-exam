@@ -227,12 +227,135 @@
     return A.toArabicDigits(flagged) + ' سؤال مُعلَّم للمراجعة';
   }
 
+  function getActiveMistakesGrouped() {
+    var rawIds = S.getMistakesBank();
+    var qMap = E.getQuestionIndexMap();
+    var allIds = [];
+    var byGroupMap = {};
+    rawIds.forEach(function (qid) {
+      var entry = qMap[qid];
+      if (!entry) return;
+      allIds.push(qid);
+      var gid = entry.group.id;
+      if (!byGroupMap[gid]) {
+        byGroupMap[gid] = { group: entry.group, ids: [] };
+      }
+      byGroupMap[gid].ids.push(qid);
+    });
+    var byGroup = Object.keys(byGroupMap)
+      .map(function (k) { return byGroupMap[k]; })
+      .sort(function (a, b) { return a.group.id - b.group.id; });
+    return { allIds: allIds, byGroup: byGroup };
+  }
+
+  function updateMistakesStartLabel() {
+    var startBtn = el('btn-start-mistakes-bank');
+    if (!startBtn) return;
+    var labelEl = startBtn.querySelector('span:last-child');
+    if (!labelEl) return;
+    var mistakes = getActiveMistakesGrouped();
+    var scope = getSelectedRadioValue('mistakes-scope', 'all');
+    var count = mistakes.allIds.length;
+    if (scope !== 'all') {
+      var gid = Number(String(scope).replace('group-', ''));
+      var found = mistakes.byGroup.find(function (b) { return b.group.id === gid; });
+      count = found ? found.ids.length : 0;
+    }
+    labelEl.textContent = count > 0
+      ? 'ابدأ اختبار الأخطاء (' + A.toArabicDigits(count) + ')'
+      : 'ابدأ اختبار الأخطاء';
+  }
+
+  function renderMistakesDraftBox() {
+    var box = el('mistakes-draft-box');
+    if (!box) return;
+    var draft = S.getDraft('mistakes-bank');
+    if (!draft) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    var answeredCnt = countDraftAnswers(draft);
+    box.hidden = false;
+    box.innerHTML =
+      '<div class="group-status-row">' +
+        '<span>جلسة اختبار أخطاء محفوظة قيد الحل</span>' +
+        '<span class="tabular-nums">' + A.toArabicDigits(answeredCnt) + ' / ' + A.toArabicDigits(draft.questionOrder.length) + '</span>' +
+      '</div>' +
+      '<div class="group-status-footer">' +
+        '<span class="group-status-meta">' + (draft.mode === 'training' ? 'وضع التدريب الفوري' : 'وضع الاختبار الرسمي') + '</span>' +
+        '<div style="display:flex; gap:6px; flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-mistakes-draft="resume">استكمال</button>' +
+          '<button type="button" class="btn-draft-discard" data-mistakes-draft="discard">' +
+            '<span class="material-symbols-outlined" aria-hidden="true">close</span>' +
+            '<span>إلغاء الجلسة</span>' +
+          '</button>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function openMistakesBankDialog() {
+    var mistakes = getActiveMistakesGrouped();
+    if (!mistakes.allIds.length) return;
+
+    var defaultMode = S.getDefaultMode();
+    document.querySelectorAll('input[name="mistakes-mode"]').forEach(function (r) {
+      r.checked = r.value === defaultMode;
+    });
+    document.querySelectorAll('input[name="mistakes-order"]').forEach(function (r) {
+      r.checked = r.value === 'shuffled';
+    });
+
+    var chipsWrap = el('mistakes-scope-chips');
+    var chipsHtml = '';
+    if (mistakes.byGroup.length === 1) {
+      var single = mistakes.byGroup[0];
+      chipsHtml =
+        '<label class="seg-option">' +
+          '<input type="radio" name="mistakes-scope" value="group-' + single.group.id + '" checked>' +
+          '<span>المجموعة ' + A.toArabicDigits(single.group.id) + ' (' + A.toArabicDigits(single.ids.length) + ')</span>' +
+        '</label>';
+    } else {
+      chipsHtml =
+        '<label class="seg-option">' +
+          '<input type="radio" name="mistakes-scope" value="all" checked>' +
+          '<span>كل الأخطاء (' + A.toArabicDigits(mistakes.allIds.length) + ')</span>' +
+        '</label>' +
+        mistakes.byGroup.map(function (item) {
+          return (
+            '<label class="seg-option">' +
+              '<input type="radio" name="mistakes-scope" value="group-' + item.group.id + '">' +
+              '<span>المجموعة ' + A.toArabicDigits(item.group.id) + ' (' + A.toArabicDigits(item.ids.length) + ')</span>' +
+            '</label>'
+          );
+        }).join('');
+    }
+    chipsWrap.innerHTML = chipsHtml;
+
+    renderMistakesDraftBox();
+    updateMistakesStartLabel();
+
+    var dlg = el('dialog-mistakes-bank');
+    if (dlg && !dlg.open) dlg.showModal();
+  }
+
   function executePendingDraftAction(actionObj) {
     if (!actionObj) return;
     if (actionObj.type === 'discard-group' || actionObj.type === 'discard-full') {
       S.clearDraft(actionObj.scopeKey);
       renderHomeDashboard();
       showToast('تم إلغاء الجلسة المحفوظة دون المساس بنتائجك السابقة');
+    } else if (actionObj.type === 'discard-mistakes') {
+      S.clearDraft('mistakes-bank');
+      renderMistakesDraftBox();
+      renderHomeDashboard();
+      showToast('تم إلغاء جلسة اختبار الأخطاء المحفوظة');
+    } else if (actionObj.type === 'clear-mistakes-bank') {
+      S.clearMistakesBank();
+      var mDlg = el('dialog-mistakes-bank');
+      if (mDlg && mDlg.open) mDlg.close();
+      renderHomeDashboard();
+      showToast('تم مسح قائمة الأخطاء المتراكمة');
     } else if (actionObj.type === 'restart-group') {
       S.clearDraft(actionObj.scopeKey);
       var session = E.createSession({
@@ -253,11 +376,61 @@
         mode: mode
       });
       if (fullSession) showExamView(fullSession);
+    } else if (actionObj.type === 'restart-mistakes') {
+      var mistakes = getActiveMistakesGrouped();
+      var scope = actionObj.scope || getSelectedRadioValue('mistakes-scope', 'all');
+      var mMode = actionObj.mode || getSelectedRadioValue('mistakes-mode', 'training');
+      var mOrder = actionObj.order || getSelectedRadioValue('mistakes-order', 'shuffled');
+      var pickedIds = mistakes.allIds;
+      var customTitle = 'اختبار الأخطاء المتراكمة';
+      var customSubtitle = 'مراجعة الأخطاء السابقة من المجموعات والاختبار الشامل';
+
+      if (scope !== 'all') {
+        var gid = Number(String(scope).replace('group-', ''));
+        var grpObj = mistakes.byGroup.find(function (b) { return b.group.id === gid; });
+        if (!grpObj) return;
+        pickedIds = grpObj.ids;
+        customTitle = 'مراجعة أخطاء المجموعة ' + A.toArabicDigits(gid);
+        customSubtitle = grpObj.group.ayahRangeLabel + ' • ' + grpObj.group.title;
+      }
+
+      if (!pickedIds.length) return;
+      S.clearDraft('mistakes-bank');
+      var mDlgClose = el('dialog-mistakes-bank');
+      if (mDlgClose && mDlgClose.open) mDlgClose.close();
+      var mSession = E.createSession({
+        scopeKey: 'mistakes-bank',
+        customTitle: customTitle,
+        customSubtitle: customSubtitle,
+        mode: mMode,
+        order: mOrder,
+        isMistakesRetry: true,
+        questionIds: pickedIds
+      });
+      if (mSession) showExamView(mSession);
     }
   }
 
   function requestDraftAction(actionObj) {
     if (!actionObj) return;
+
+    var titleEl = el('confirm-draft-title');
+    var msgEl = el('confirm-draft-message');
+    var okBtn = el('btn-confirm-draft-ok');
+    var dlg = el('dialog-confirm-draft');
+
+    if (actionObj.type === 'clear-mistakes-bank') {
+      var mCount = getActiveMistakesGrouped().allIds.length;
+      if (!mCount) return;
+      state.pendingDraftAction = actionObj;
+      titleEl.textContent = 'مسح قائمة الأخطاء';
+      msgEl.textContent = 'سيتم مسح جميع الأسئلة من قائمة الأخطاء المتراكمة (' + A.toArabicDigits(mCount) + ' سؤالًا). هل تريد المتابعة؟';
+      okBtn.textContent = 'مسح القائمة';
+      okBtn.className = 'btn btn-danger';
+      if (dlg && !dlg.open) dlg.showModal();
+      return;
+    }
+
     var draft = S.getDraft(actionObj.scopeKey);
     var answered = draft ? countDraftAnswers(draft) : 0;
     var flagged = draft && Array.isArray(draft.flagged) ? draft.flagged.length : 0;
@@ -269,12 +442,8 @@
 
     state.pendingDraftAction = actionObj;
     var progressSummary = formatDraftProgressSummary(answered, flagged);
-    var titleEl = el('confirm-draft-title');
-    var msgEl = el('confirm-draft-message');
-    var okBtn = el('btn-confirm-draft-ok');
-    var dlg = el('dialog-confirm-draft');
 
-    if (actionObj.type === 'discard-group' || actionObj.type === 'discard-full') {
+    if (actionObj.type === 'discard-group' || actionObj.type === 'discard-full' || actionObj.type === 'discard-mistakes') {
       titleEl.textContent = 'إلغاء الجلسة المحفوظة';
       msgEl.textContent = 'لديك ' + progressSummary + ' في هذه الجلسة قيد الحل. هل تريد إلغاء الجلسة وحذف إجاباتها غير المُسلَّمة؟';
       okBtn.textContent = 'إلغاء الجلسة';
@@ -297,6 +466,8 @@
       return;
     }
     S.saveDraft(s.scopeKey, {
+      title: s.title,
+      subtitle: s.subtitle,
       mode: s.mode,
       order: s.order,
       isMistakesRetry: s.isMistakesRetry,
@@ -338,7 +509,9 @@
     // Mobile short title & scrolling context strip
     var shortTitle = session.scopeKey === 'full-surah'
       ? 'الاختبار الشامل'
-      : 'المجموعة ' + A.toArabicDigits(session.scopeKey.replace('group-', '')) + ' • ' + session.subtitle.replace(/^الآيات\s+/, '');
+      : (session.scopeKey === 'mistakes-bank'
+          ? 'اختبار الأخطاء'
+          : 'المجموعة ' + A.toArabicDigits(session.scopeKey.replace('group-', '')) + ' • ' + session.subtitle.replace(/^الآيات\s+/, ''));
     if (el('exam-short-title')) el('exam-short-title').textContent = shortTitle;
     if (el('exam-mobile-full-title')) el('exam-mobile-full-title').textContent = session.title;
     if (el('exam-mobile-ayah-range')) el('exam-mobile-ayah-range').textContent = session.subtitle;
@@ -420,6 +593,19 @@
       ? A.toArabicDigits(Math.round(bestSum / completedCount)) + '٪'
       : '—';
     el('stat-total-questions').textContent = A.toArabicDigits(allQs.length);
+
+    // 4th Interactive Stat Card: Global Mistakes Bank
+    var mistakes = getActiveMistakesGrouped();
+    var mCount = mistakes.allIds.length;
+    var mistakesCard = el('stat-mistakes-card');
+    var statsStrip = el('stats-strip');
+    if (mistakesCard) {
+      mistakesCard.hidden = mCount === 0;
+      el('stat-mistakes-count').textContent = A.toArabicDigits(mCount);
+    }
+    if (statsStrip) {
+      statsStrip.classList.toggle('has-mistakes', mCount > 0);
+    }
 
     // Full Surah status
     var fullDraft = S.getDraft('full-surah');
@@ -588,7 +774,7 @@
 
   function getNextGroupId() {
     var s = state.session;
-    if (!s || s.scopeKey === 'full-surah') return null;
+    if (!s || s.scopeKey.indexOf('group-') !== 0) return null;
     var gid = Number(s.scopeKey.replace('group-', ''));
     if (gid >= 1 && gid < E.getAllGroups().length) return gid + 1;
     return null;
@@ -639,21 +825,31 @@
       var verify = S.getVerificationInfo(att, s.scopeKey);
       var needsReview = att.percentage < 70;
       var nextGid = getNextGroupId();
+      var isMistakesBank = s.scopeKey === 'mistakes-bank';
+      var masteryLine = '';
+      if (isMistakesBank && s.masterySummary) {
+        masteryLine = s.masterySummary.remaining === 0
+          ? 'أحسنت! أتقنت جميع أخطائك السابقة'
+          : 'أتقنت ' + A.toArabicDigits(s.masterySummary.masteredCount) + ' سؤالًا • المتبقي: ' + A.toArabicDigits(s.masterySummary.remaining);
+      }
       footerHtml =
         '<div class="result-summary-card' + (needsReview ? ' needs-review' : '') + '">' +
           '<div class="result-score-big tabular-nums">' + A.toArabicDigits(att.percentage) + '٪</div>' +
           '<div class="result-score-sub tabular-nums">' + A.toArabicDigits(att.score) + ' من ' + A.toArabicDigits(att.total) + ' إجابة صحيحة</div>' +
           '<div class="inline-with-help" style="justify-content:center;"><span class="pill ' + (verify.isFirstVerified ? 'pill-verified' : 'pill-ayah') + '">' + escapeHtml(verify.badge) + '</span>' +
             '<button type="button" class="help-trigger" data-help-topic="verification" aria-expanded="false" aria-label="توضيح: توثيق المحاولة الأولى" title="توضيح"><span class="material-symbols-outlined" aria-hidden="true">help</span></button></div>' +
-          (verify.detail ? '<p class="result-meta-small">' + escapeHtml(verify.detail) + '</p>' : '') +
+          (masteryLine ? '<p class="mastery-summary-note">' + escapeHtml(masteryLine) + '</p>' : '') +
+          (verify.detail && !isMistakesBank ? '<p class="result-meta-small">' + escapeHtml(verify.detail) + '</p>' : '') +
         '</div>' +
         '<div class="post-actions">' +
           '<button type="button" class="btn btn-primary btn-block" data-action="open-share"><span class="material-symbols-outlined" aria-hidden="true">image</span><span>حفظ / مشاركة بطاقة النتيجة</span></button>' +
           (att.wrongQuestionIds.length > 0
             ? '<button type="button" class="btn btn-secondary btn-block" data-action="retry-mistakes"><span class="material-symbols-outlined" aria-hidden="true">replay</span><span>اختبرني في أخطائي (' + A.toArabicDigits(att.wrongQuestionIds.length) + ')</span></button>'
             : '') +
-          '<button type="button" class="btn btn-outline btn-block" data-action="retry-shuffled"><span class="material-symbols-outlined" aria-hidden="true">shuffle</span><span>إعادة بترتيب عشوائي</span></button>' +
-          '<button type="button" class="btn btn-outline btn-block" data-action="open-session-history"><span class="material-symbols-outlined" aria-hidden="true">history</span><span>سجل المحاولات</span></button>' +
+          (!isMistakesBank
+            ? '<button type="button" class="btn btn-outline btn-block" data-action="retry-shuffled"><span class="material-symbols-outlined" aria-hidden="true">shuffle</span><span>إعادة بترتيب عشوائي</span></button>' +
+              '<button type="button" class="btn btn-outline btn-block" data-action="open-session-history"><span class="material-symbols-outlined" aria-hidden="true">history</span><span>سجل المحاولات</span></button>'
+            : '<button type="button" class="btn btn-outline btn-block" data-action="back-home"><span class="material-symbols-outlined" aria-hidden="true">home</span><span>العودة للرئيسية</span></button>') +
           (nextGid
             ? '<button type="button" class="btn btn-tertiary btn-block" data-action="next-group" data-group-id="' + nextGid + '"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span>المجموعة التالية (' + A.toArabicDigits(nextGid) + ')</span></button>'
             : '') +
@@ -691,6 +887,13 @@
     var att = s.resultAttempt;
     var verify = S.getVerificationInfo(att, s.scopeKey);
     var nextGid = getNextGroupId();
+    var isMistakesBank = s.scopeKey === 'mistakes-bank';
+    var bannerMastery = '';
+    if (isMistakesBank && s.masterySummary) {
+      bannerMastery = s.masterySummary.remaining === 0
+        ? 'أحسنت! أتقنت جميع أخطائك السابقة'
+        : 'أتقنت ' + A.toArabicDigits(s.masterySummary.masteredCount) + ' سؤالًا • المتبقي في بنك الأخطاء: ' + A.toArabicDigits(s.masterySummary.remaining);
+    }
     banner.hidden = false;
     banner.className = 'stream-result-banner' + (att.percentage < 70 ? ' needs-review' : '');
     banner.innerHTML =
@@ -702,14 +905,17 @@
         '<div class="inline-with-help"><span class="pill ' + (verify.isFirstVerified ? 'pill-verified' : 'pill-ayah') + '">' + escapeHtml(verify.badge) + '</span>' +
           '<button type="button" class="help-trigger" data-help-topic="verification" aria-expanded="false" aria-label="توضيح: توثيق المحاولة الأولى" title="توضيح"><span class="material-symbols-outlined" aria-hidden="true">help</span></button></div>' +
       '</div>' +
+      (bannerMastery ? '<p class="mastery-summary-note">' + escapeHtml(bannerMastery) + '</p>' : '') +
       (verify.detail ? '<p class="brand-subtitle">' + escapeHtml(verify.detail) + ' • الوقت المستغرق: ' + A.formatDurationArabic(att.elapsedSeconds) + '</p>' : '') +
       '<div class="stream-result-actions">' +
         '<button type="button" class="btn btn-primary btn-sm" data-action="open-share"><span class="material-symbols-outlined" aria-hidden="true">image</span><span>بطاقة النتيجة</span></button>' +
         (att.wrongQuestionIds.length > 0
           ? '<button type="button" class="btn btn-secondary btn-sm" data-action="retry-mistakes"><span class="material-symbols-outlined" aria-hidden="true">replay</span><span>أعد أخطائي (' + A.toArabicDigits(att.wrongQuestionIds.length) + ')</span></button>'
           : '') +
-        '<button type="button" class="btn btn-outline btn-sm" data-action="retry-shuffled"><span class="material-symbols-outlined" aria-hidden="true">shuffle</span><span>إعادة عشوائية</span></button>' +
-        '<button type="button" class="help-trigger" data-help-topic="retry-options" aria-expanded="false" aria-label="توضيح: اختبرني في أخطائي مقابل إعادة عشوائية" title="الفرق بين خيارات الإعادة"><span class="material-symbols-outlined" aria-hidden="true">help</span></button>' +
+        (!isMistakesBank
+          ? '<button type="button" class="btn btn-outline btn-sm" data-action="retry-shuffled"><span class="material-symbols-outlined" aria-hidden="true">shuffle</span><span>إعادة عشوائية</span></button>' +
+            '<button type="button" class="help-trigger" data-help-topic="retry-options" aria-expanded="false" aria-label="توضيح: اختبرني في أخطائي مقابل إعادة عشوائية" title="الفرق بين خيارات الإعادة"><span class="material-symbols-outlined" aria-hidden="true">help</span></button>'
+          : '<button type="button" class="btn btn-outline btn-sm" data-action="back-home"><span class="material-symbols-outlined" aria-hidden="true">home</span><span>العودة للرئيسية</span></button>') +
         (nextGid
           ? '<button type="button" class="btn btn-tertiary btn-sm" data-action="next-group" data-group-id="' + nextGid + '"><span>المجموعة التالية</span><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>'
           : '') +
@@ -758,7 +964,7 @@
     }
 
     var pillCls = q.type === 'mcq' ? 'pill-mcq' : (q.type === 'tf' ? 'pill-tf' : 'pill-fill');
-    var ayahLabel = s.scopeKey === 'full-surah'
+    var ayahLabel = (s.scopeKey === 'full-surah' || s.scopeKey === 'mistakes-bank')
       ? 'مجموعة ' + A.toArabicDigits(group.id) + ' • ' + q.ayahRef
       : q.ayahRef;
 
@@ -957,17 +1163,39 @@
     stopStopwatch();
 
     var graded = E.gradeSession(s);
-    var attempt = S.recordAttempt(s.scopeKey, {
-      score: graded.score,
-      total: graded.total,
-      percentage: graded.percentage,
-      elapsedSeconds: s.elapsedSeconds,
-      mode: s.mode,
-      order: s.order,
-      isMistakesRetry: s.isMistakesRetry,
-      wrongQuestionIds: graded.wrongQuestionIds,
-      questionCountSetting: s.countSetting
-    });
+    var mastery = S.updateMistakesBank(graded.correctQuestionIds, graded.wrongQuestionIds);
+    s.masterySummary = mastery;
+
+    var attempt;
+    if (s.scopeKey === 'mistakes-bank') {
+      attempt = {
+        id: 'att_mb_' + Date.now(),
+        scopeKey: 'mistakes-bank',
+        officialAttemptNumber: null,
+        timestamp: new Date().toISOString(),
+        score: graded.score,
+        total: graded.total,
+        percentage: graded.percentage,
+        elapsedSeconds: s.elapsedSeconds,
+        mode: s.mode,
+        order: s.order,
+        isMistakesRetry: true,
+        wrongQuestionIds: graded.wrongQuestionIds,
+        questionCountSetting: 'all'
+      };
+    } else {
+      attempt = S.recordAttempt(s.scopeKey, {
+        score: graded.score,
+        total: graded.total,
+        percentage: graded.percentage,
+        elapsedSeconds: s.elapsedSeconds,
+        mode: s.mode,
+        order: s.order,
+        isMistakesRetry: s.isMistakesRetry,
+        wrongQuestionIds: graded.wrongQuestionIds,
+        questionCountSetting: s.countSetting
+      });
+    }
 
     S.clearDraft(s.scopeKey);
     s.submitted = true;
@@ -976,7 +1204,17 @@
 
     renderExamAll();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    showToast('تم تسليم الاختبار وحفظ النتيجة بنجاح');
+    if (s.scopeKey === 'mistakes-bank') {
+      if (mastery.remaining === 0) {
+        showToast('أحسنت! أتقنت جميع أخطائك السابقة');
+      } else if (mastery.masteredCount > 0) {
+        showToast('أحسنت! أتقنت ' + A.toArabicDigits(mastery.masteredCount) + ' سؤالًا وبقي ' + A.toArabicDigits(mastery.remaining) + ' للمراجعة');
+      } else {
+        showToast('تم تسليم اختبار الأخطاء وحفظ حالتك بنجاح');
+      }
+    } else {
+      showToast('تم تسليم الاختبار وحفظ النتيجة بنجاح');
+    }
   }
 
   function getScopeMeta(scopeKey) {
@@ -985,6 +1223,17 @@
         scopeKey: 'full-surah',
         title: 'الاختبار الشامل لسورة النور',
         subtitle: 'الآيات ١–٦٤ (جميع مجموعات تفسير ابن جزي)'
+      };
+    }
+    if (scopeKey === 'mistakes-bank') {
+      return {
+        scopeKey: 'mistakes-bank',
+        title: state.session && state.session.scopeKey === 'mistakes-bank'
+          ? state.session.title
+          : 'اختبار الأخطاء المتراكمة',
+        subtitle: state.session && state.session.scopeKey === 'mistakes-bank'
+          ? state.session.subtitle
+          : 'مراجعة الأخطاء السابقة من المجموعات والاختبار الشامل'
       };
     }
     var gid = Number(String(scopeKey || '').replace('group-', ''));
@@ -1207,6 +1456,42 @@
       openHistoryDialog('full-surah', 'الاختبار الشامل للسورة');
     });
 
+    // Global Mistakes Bank Stat Card & Dialog Events
+    if (el('stat-mistakes-card')) {
+      el('stat-mistakes-card').addEventListener('click', openMistakesBankDialog);
+    }
+    if (el('mistakes-scope-chips')) {
+      el('mistakes-scope-chips').addEventListener('change', updateMistakesStartLabel);
+    }
+    if (el('mistakes-draft-box')) {
+      el('mistakes-draft-box').addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-mistakes-draft]');
+        if (!btn) return;
+        var act = btn.dataset.mistakesDraft;
+        if (act === 'resume') {
+          var draft = S.getDraft('mistakes-bank');
+          var resumed = E.restoreSessionFromDraft('mistakes-bank', draft);
+          if (resumed) {
+            var mDlg = el('dialog-mistakes-bank');
+            if (mDlg && mDlg.open) mDlg.close();
+            showExamView(resumed);
+          }
+        } else if (act === 'discard') {
+          requestDraftAction({ type: 'discard-mistakes', scopeKey: 'mistakes-bank' });
+        }
+      });
+    }
+    if (el('btn-start-mistakes-bank')) {
+      el('btn-start-mistakes-bank').addEventListener('click', function () {
+        requestDraftAction({ type: 'restart-mistakes', scopeKey: 'mistakes-bank' });
+      });
+    }
+    if (el('btn-clear-mistakes-bank')) {
+      el('btn-clear-mistakes-bank').addEventListener('click', function () {
+        requestDraftAction({ type: 'clear-mistakes-bank' });
+      });
+    }
+
     // Home Group Card Actions
     el('groups-grid').addEventListener('click', function (e) {
       var btn = e.target.closest('button[data-action]');
@@ -1354,6 +1639,8 @@
           if (wrongIds.length) {
             var retrySession = E.createSession({
               scopeKey: state.session.scopeKey,
+              customTitle: state.session.scopeKey === 'mistakes-bank' ? state.session.title : undefined,
+              customSubtitle: state.session.scopeKey === 'mistakes-bank' ? state.session.subtitle : undefined,
               mode: state.session.mode,
               order: 'shuffled',
               isMistakesRetry: true,
@@ -1361,6 +1648,8 @@
             });
             if (retrySession) showExamView(retrySession);
           }
+        } else if (action === 'back-home') {
+          showHomeView();
         } else if (action === 'next-group') {
           var nextId = Number(actBtn.dataset.groupId);
           var nextSession = E.createSession({

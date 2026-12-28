@@ -764,6 +764,9 @@ a:focus-visible {
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
 }
+.stats-strip.has-mistakes {
+  grid-template-columns: repeat(2, 1fr);
+}
 .stat-card {
   background: var(--surface-lowest);
   border: 1px solid var(--outline-variant);
@@ -772,7 +775,42 @@ a:focus-visible {
   text-align: center;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 2px;
+}
+.stat-card-mistakes {
+  background: var(--error-container);
+  color: var(--on-error-container);
+  border-color: color-mix(in srgb, var(--error) 45%, transparent);
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.stat-card-mistakes:hover {
+  border-color: var(--error);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+.stat-card-mistakes .stat-value {
+  color: var(--error);
+}
+.stat-card-mistakes .stat-label {
+  color: var(--on-error-container);
+  font-weight: 700;
+}
+.stat-card-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-lowest) 75%, transparent);
+  color: var(--error);
+  font-size: 11px;
+  font-weight: 700;
+}
+.stat-card-cta .material-symbols-outlined {
+  font-size: 14px;
 }
 .stat-value {
   font-family: var(--font-display);
@@ -1864,6 +1902,24 @@ dialog.dialog-drawer {
   border: 1px solid var(--outline-variant);
   border-radius: var(--radius-md);
   padding: 9px 12px;
+}
+.mistakes-options-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+@media (min-width: 520px) {
+  .mistakes-options-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+.mastery-summary-note {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--on-tertiary-container);
+  background: color-mix(in srgb, var(--surface-lowest) 65%, transparent);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
 }
 .dialog-footer {
   display: flex;

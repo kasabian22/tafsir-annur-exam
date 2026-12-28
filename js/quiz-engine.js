@@ -75,6 +75,12 @@
       subtitle = 'الآيات ١–٦٤ (جميع مجموعات تفسير ابن جزي)';
       versesText = '';
       pool = getAllQuestions();
+    } else if (scopeKey === 'mistakes-bank') {
+      title = opts.customTitle || 'اختبار الأخطاء المتراكمة';
+      subtitle = opts.customSubtitle || 'مراجعة الأخطاء السابقة من المجموعات والاختبار الشامل';
+      versesText = '';
+      pool = getAllQuestions();
+      isMistakesRetry = true;
     } else {
       var gid = Number(scopeKey.replace('group-', ''));
       var group = getGroupById(gid);
@@ -145,6 +151,10 @@
     if (scopeKey === 'full-surah') {
       title = 'الاختبار الشامل لسورة النور';
       subtitle = 'الآيات ١–٦٤ (جميع مجموعات تفسير ابن جزي)';
+    } else if (scopeKey === 'mistakes-bank') {
+      title = draft.title || 'اختبار الأخطاء المتراكمة';
+      subtitle = draft.subtitle || 'مراجعة الأخطاء السابقة من المجموعات والاختبار الشامل';
+      versesText = '';
     } else {
       var gid = Number(scopeKey.replace('group-', ''));
       var group = getGroupById(gid);
@@ -214,6 +224,7 @@
   function gradeSession(session) {
     var qMap = getQuestionIndexMap();
     var correctCount = 0;
+    var correctQuestionIds = [];
     var wrongQuestionIds = [];
     var total = session.questionOrder.length;
 
@@ -223,6 +234,7 @@
       var res = evaluateQuestion(entry.question, session.answers[qid]);
       if (res.correct) {
         correctCount++;
+        correctQuestionIds.push(qid);
       } else {
         wrongQuestionIds.push(qid);
       }
@@ -233,6 +245,7 @@
       score: correctCount,
       total: total,
       percentage: percentage,
+      correctQuestionIds: correctQuestionIds,
       wrongQuestionIds: wrongQuestionIds
     };
   }
